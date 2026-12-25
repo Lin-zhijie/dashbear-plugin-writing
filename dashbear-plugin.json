@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "id": "writing",
+  "displayName": "写作台",
+  "standaloneName": "写作台",
+  "version": "0.1.1",
+  "description": "中文科研写作与基金申请书 Word 原生工作台，支持内置 .docx 编辑、跨插件活态图/文献血缘热回流、原生批注修订与写作专家协同。",
+  "workspaceDir": "writing",
+  "expert": {
+    "name": "写作专家",
+    "description": "打磨中文基金申请书与科研长文稿，按章审校、写原生批注与修订建议、核验引文与配图血缘。",
+    "icon": "writing.png",
+    "instructions": "writing.md"
+  },
+  "entry": "./dist/plugin.js",
+  "uiIcon": "file-text",
+  "layer1": {
+    "title": "写作台（writing）",
+    "coverage": "中文基金申请书（国自然/重点研发/省基金等）与科研长文档的 Word (.docx) 原生编辑、批注修订、跨插件图/文献血缘联动与审校体检。",
+    "triggerScenarios": [
+      "写本子",
+      "基金申请书",
+      "国自然申请书",
+      "中文科研写作",
+      "Word 润色与审校"
+    ],
+    "assetLocation": "<课题工作区>/writing/docs/<key>/",
+    "bootstrapTool": "writing_get_guidance(category=\"bootstrap\")",
+    "tools": [
+      "writing_get_guidance"
+    ]
+  },
+  "cli": {
+    "executable": "dashbear-writing",
+    "catalog": "./dist/cli/catalog.json"
+  },
+  "ui": {
+    "mode": "iframe",
+    "type": "iframe",
+    "distDir": "./dist-ui",
+    "entryHtml": "index.html",
+    "embedQuery": "?mode=embedded",
+    "links": [
+      {
+        "kind": "document",
+        "label": "文稿",
+        "extensions": [
+          ".docx"
+        ]
+      }
+    ]
+  },
+  "artifactWorkspace": {
+    "action": "object.workspace",
+    "listAction": "object.workspaces",
+    "assetAction": "object.asset"
+  },
+  "standalone": {
+    "label": "写作台独立版",
+    "cliEntry": "./dist/standalone/cli.js",
+    "defaultPort": 46230,
+    "healthPath": "/health",
+    "switchWorkspacePath": "/api/workspace"
+  },
+  "overview": {
+    "action": "overview.summary"
+  }
+}

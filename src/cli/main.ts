@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+import path from "node:path";
+import { writingLibrary } from "../application/library.js";
+import { WritingGuidance } from "../application/guidance.js";
+import { checkWritingRuntime } from "../application/export.js";
+import { catalog } from "./catalog.js";
+
+function parseArgs(argv: string[]) {
+  const positionals: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const tok = argv[i]!;
+    if (tok.startsWith("--")) {
+      const key = tok.slice(2);
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) {
+        flags[key] = true;
+      } else {
+        flags[key] = next;
+        i++;
+      }
+    } else {
+      positionals.push(tok);
+    }
+  }
+  return { positionals, flags };
+}
+
+function resolveRoot(flags: Record<string, string | boolean>): string {
+  if (typeof flags.root === "string" && flags.root.trim()) return path.resolve(flags.root.trim());
+  if (process.env.DASHBEAR_EXPERT_TOPIC_ROOT) return path.resolve(process.env.DASHBEAR_EXPERT_TOPIC_ROOT);
+  if (process.env.DASHBEAR_EXPERT_RESIDENT_ROOT) return path.dirname(path.resolve(process.env.DASHBEAR_EXPERT_RESIDENT_ROOT));
+  return process.cwd();
+}
+
+async function main() {
+  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  const cmd1 = positionals[0] || "";
+  const cmd2 = positionals[1] || "";
+
+  if (flags.help || !cmd1) {
+    console.log(JSON.stringify({ executable: "dashbear-writing", commands: catalog.commands }, null, 2));
+    return;
+  }
+
+  if (cmd1 === "schema") {
+    const target = positionals.slice(1).join(" ").trim();
+    const matches = target
+      ? catalog.commands.filter((c) => c.command === target || c.command.startsWith(target))
+      : catalog.commands;
+    console.log(JSON.stringify({ commands: matches }, null, 2));
+    return;
+  }
+
+  if (cmd1 === "doctor") {
+    console.log(JSON.stringify({ runtime: await checkWritingRuntime() }, null, 2));
+    return;
+  }
+
+  if (cmd1 === "guide") {
+    const g = new WritingGuidance("embedded", undefined, Boolean(process.env.DASHBEAR_EXPERT_PLUGIN));
+    const res = await g.query({
+      category: typeof flags.category === "string" ? flags.category : "bootstrap",
+      entryId: typeof flags.entry === "string" ? flags.entry : positionals[1],
+    });
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  const root = resolveRoot(flags);
+  const twoWord = `${cmd1} ${cmd2}`.trim();
+  const action = ["comment add", "comment delete", "suggest replace", "revision resolve", "variant add", "variant list", "export clean", "export pdf"].includes(twoWord)
+    ? twoWord
+    : cmd1;
+
+  const payload: Record<string, unknown> = {
+    key: typeof flags.key === "string" ? flags.key : positionals[action.includes(" ") ? 2 : 1],
+    title: flags.title,
+    docType: flags.type,
+    fundingType: flags.funding,
+    targetChars: typeof flags["target-chars"] === "string" ? Number(flags["target-chars"]) : undefined,
+    note: flags.note,
+    file: flags.file,
+    section: flags.section,
+    para: flags.para,
+    text: flags.text,
+    old: flags.old,
+    new: flags.new,
+    name: flags.name,
+    rationale: flags.rationale,
+    baseSha256: flags["base-sha256"],
+    author: flags.author,
+    revisionId: flags["revision-id"],
+    decision: flags.decision,
+    commentId: flags["comment-id"],
+  };
+
+  const result = await writingLibrary(root, action, payload);
+  console.log(JSON.stringify(result, null, 2));
+}
+
+main().catch((err) => {
+  console.error(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+  process.exit(1);
+});

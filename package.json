@@ -1,0 +1,43 @@
+{
+  "name": "dashbear-plugin-writing",
+  "private": true,
+  "version": "0.1.1",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "bin": {
+    "dashbear-writing": "./dist/cli/main.js",
+    "dashbear-plugin-writing": "./dist/standalone/cli.js"
+  },
+  "scripts": {
+    "build:server": "tsc -p tsconfig.json && node scripts/catalog.mjs",
+    "build:ui": "vite build -c vite.config.ts",
+    "typecheck:ui": "tsc --noEmit -p tsconfig.ui.json",
+    "build": "npm run build:server && npm run build:ui",
+    "start": "node dist/standalone/cli.js",
+    "test": "node --test tests/*.test.mjs",
+    "writing": "node dist/cli/main.js"
+  },
+  "dependencies": {
+    "@dashbear/plugin-sdk": "file:vendor/dashbear-plugin-sdk-0.3.1.tgz",
+    "@docx-editor.dev/core": "^2.46.0",
+    "@docx-editor.dev/react": "^2.46.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@xmldom/xmldom": "^0.9.12",
+    "jszip": "^3.10.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "lucide-react": "^0.577.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

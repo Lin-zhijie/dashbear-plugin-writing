@@ -1,0 +1,720 @@
+/* DashBear 写作台界面样式：严格对齐宿主「One Quiet Surface」设计令牌与中性石墨色阶 */
+@import "./tokens.css";
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 32%, transparent) transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+.w-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* 顶部栏：与 DashBear 宿主头部等高（44px）并保持同一中性发丝分隔线 */
+.w-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line-2);
+  flex: none;
+  min-height: 44px;
+}
+
+.w-topbar-left,
+.w-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.w-doc-select {
+  height: 30px;
+  max-width: 240px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.13s var(--ease), border-color 0.13s var(--ease);
+}
+
+.w-doc-select:hover {
+  background: var(--card-2);
+}
+
+.w-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.13s var(--ease), border-color 0.13s var(--ease), color 0.13s var(--ease), transform 0.1s var(--ease);
+}
+
+.w-btn:hover:not(:disabled) {
+  background: var(--pill);
+  color: var(--fg);
+}
+
+.w-btn:active:not(:disabled) {
+  background: var(--sel);
+}
+
+.w-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.w-btn-icon {
+  width: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ctl-fg);
+}
+
+.w-btn-icon:hover:not(:disabled) {
+  background: var(--pill);
+  color: var(--fg);
+}
+
+.w-btn-primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-fg);
+}
+
+.w-btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-fg);
+}
+
+.w-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.w-btn-sm {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: var(--r-sm);
+}
+
+.w-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--pill);
+  color: var(--ctl-fg);
+}
+
+.w-pill.is-ok {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.w-pill.is-warn {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.w-pill.is-accent {
+  background: var(--accent-soft);
+  color: var(--fg-2);
+}
+
+.w-pill.is-cite {
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+
+.w-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* 左侧文档结构 / 活态资产 / 审校 / 档案栏 */
+.w-rail {
+  width: 280px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--card-2);
+  border-right: 1px solid var(--line-2);
+  min-height: 0;
+}
+
+/* 与 DashBear 一致的 Magpie 风格分段切换器 */
+.w-rail-tabs-wrap {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.w-rail-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--seg-track);
+}
+
+.w-rail-tabs button {
+  height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ctl-fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.14s var(--ease), background 0.14s var(--ease), box-shadow 0.14s var(--ease);
+}
+
+.w-rail-tabs button:hover:not(.is-active) {
+  color: var(--fg);
+}
+
+.w-rail-tabs button.is-active {
+  background: var(--seg-thumb);
+  color: var(--mark);
+  font-weight: 600;
+  box-shadow: var(--seg-edge);
+}
+
+.w-rail-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.w-card {
+  padding: 10px 11px;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.14s var(--ease);
+}
+
+.w-card:hover {
+  border-color: var(--line);
+}
+
+.w-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.w-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.w-card-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-card-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  word-break: break-all;
+  line-height: 1.5;
+}
+
+.w-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.w-outline-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  border: 0;
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease), color 0.12s var(--ease);
+}
+
+.w-outline-item:hover {
+  background: var(--pill);
+  color: var(--fg);
+}
+
+.w-outline-item.is-active {
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.w-outline-item small {
+  color: var(--muted);
+  font-size: 11px;
+  flex: none;
+}
+
+/* 中央画布区：柔和中性底面，与宿主纯白顶栏和右栏自然融合 */
+.w-canvas-wrap {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--card-2);
+}
+
+.w-editor-host {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 深度定制内置 Word 编辑器外观：去掉冗余的 Untitled 标题栏与空白菜单行，对齐 DashBear 令牌 */
+.w-editor-host .docx-editor {
+  --doc-surface: var(--card-2);
+  --doc-card: var(--card);
+  --doc-bg: var(--bg);
+  --doc-bg-subtle: var(--pill);
+  --doc-bg-hover: var(--pill-hover);
+  --doc-border: var(--line-2);
+  --doc-border-light: var(--line-2);
+  --doc-text: var(--fg);
+  --doc-text-muted: var(--muted);
+  --doc-primary: var(--accent);
+  --doc-primary-hover: var(--accent-hover);
+  --doc-primary-light: var(--accent-soft);
+  --doc-accent: var(--accent);
+  --doc-toggle-active-bg: var(--accent-soft);
+  --doc-toggle-active-fg: var(--fg);
+  --doc-focus-ring: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+/* 隐藏编辑器内置的 Untitled + 空白菜单行，保留紧贴下方的格式化工具栏与标尺 */
+.w-editor-host .docx-editor > div:first-child > div:first-child {
+  display: none !important;
+}
+
+.w-editor-host .docx-editor > div:first-child {
+  background: var(--bg) !important;
+  border-bottom: 1px solid var(--line-2) !important;
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+}
+
+/* 右下角轻盈缩放胶囊（联动 Ctrl+滑轮 与点击调节） */
+.w-zoom-bar {
+  position: absolute;
+  right: 18px;
+  bottom: 14px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 999px;
+  background: var(--pop-bg);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(8px);
+}
+
+.w-zoom-bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s var(--ease), color 0.12s var(--ease);
+}
+
+.w-zoom-bar button:hover {
+  background: var(--pill);
+  color: var(--fg);
+}
+
+.w-zoom-pct {
+  min-width: 44px !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空状态：优雅克制的编辑卡片，与右侧写作专家卡片质感一致 */
+.w-empty {
+  margin: auto;
+  max-width: 440px;
+  padding: 32px 30px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.w-empty-badge {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: var(--green-soft);
+  color: var(--green);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.w-empty h2 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.w-empty p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.w-empty-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+/* 弹窗 */
+.w-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 22, 30, 0.34);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+  padding: 16px;
+}
+
+.w-modal {
+  width: min(500px, 95vw);
+  max-height: 82vh;
+  overflow: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow);
+}
+
+.w-modal h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.w-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--fg-2);
+  font-weight: 500;
+}
+
+.w-field input,
+.w-field select,
+.w-field textarea {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 400;
+  transition: border-color 0.13s var(--ease), box-shadow 0.13s var(--ease);
+}
+
+.w-field input:focus,
+.w-field select:focus,
+.w-field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* 中下轻盈绿色提示条（对齐宿主轻盈 Toast 风格） */
+.w-toast {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+  border: 1px solid color-mix(in srgb, var(--green) 24%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+  z-index: 80;
+  pointer-events: none;
+}
+
+.w-toast.is-error {
+  background: var(--red-soft);
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 28%, transparent);
+}
+
+/* ===== 写作台主页（文稿库 Gallery Home） ===== */
+.w-home-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.w-home-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  width: min(260px, 32vw);
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--card-2);
+  color: var(--muted);
+}
+
+.w-home-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.w-home-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 32px;
+  background: var(--card-2);
+}
+
+.w-home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.w-home-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: var(--r-xl);
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  cursor: pointer;
+  transition: border-color 0.14s var(--ease), box-shadow 0.14s var(--ease), transform 0.14s var(--ease);
+}
+
+.w-home-card:hover {
+  border-color: var(--line);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.w-home-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.w-home-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.w-home-card-time {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.w-home-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--fg);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.w-home-card-sub {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-home-card-note {
+  font-size: 12px;
+  color: var(--fg-2);
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.w-home-card-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.w-home-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: auto;
+  border-top: 1px solid var(--line-2);
+}
+
+.w-home-card-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.w-spin {
+  animation: w-spin 0.85s linear infinite;
+}
+
+@keyframes w-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
