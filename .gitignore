@@ -5,3 +5,4 @@ dist-ui/
 .dashbear/
 runs/
 *.log
+release/
