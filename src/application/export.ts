@@ -107,3 +107,49 @@ try {
 
   throw Error("未检测到 Microsoft Word 或 LibreOffice，无法在后台静默导出 PDF；可点击「本地打开」使用 Word/WPS 另存为 PDF。");
 }
+
+export async function convertDocToDocx(inputDoc: string, outputDocx: string): Promise<{ engine: string; bytes: number }> {
+  await fs.mkdir(path.dirname(outputDocx), { recursive: true });
+  const { wordPath, soffice } = await detectOfficeEngines();
+
+  if (process.platform === "win32" && wordPath) {
+    const script = `
+$ErrorActionPreference = 'Stop'
+$src = [System.IO.Path]::GetFullPath($env:DB_CONV_SRC)
+$dst = [System.IO.Path]::GetFullPath($env:DB_CONV_DST)
+$word = New-Object -ComObject Word.Application
+try {
+  $word.Visible = $false
+  $word.DisplayAlerts = 0
+  $doc = $word.Documents.Open($src)
+  $doc.SaveAs([ref]$dst, [ref]16)
+  $doc.Close(0)
+} finally {
+  $word.Quit()
+  [System.Runtime.Interopservices.Marshal]::ReleaseComObject($word) | Out-Null
+}`;
+    await execFileAsync("powershell.exe", ["-NoProfile", "-Command", script], {
+      windowsHide: true,
+      timeout: 45_000,
+      env: { ...process.env, DB_CONV_SRC: inputDoc, DB_CONV_DST: outputDocx },
+    });
+    const st = await fs.stat(outputDocx);
+    return { engine: "microsoft-word-com", bytes: st.size };
+  }
+
+  if (soffice) {
+    const outDir = path.dirname(outputDocx);
+    await execFileAsync(soffice.split(/\r?\n/)[0]!, ["--headless", "--convert-to", "docx", "--outdir", outDir, inputDoc], {
+      windowsHide: true,
+      timeout: 45_000,
+    });
+    const generated = path.join(outDir, path.basename(inputDoc, path.extname(inputDoc)) + ".docx");
+    if (path.resolve(generated) !== path.resolve(outputDocx)) {
+      await fs.rename(generated, outputDocx);
+    }
+    const st = await fs.stat(outputDocx);
+    return { engine: "libreoffice", bytes: st.size };
+  }
+
+  throw Error("未检测到 Microsoft Word 或 LibreOffice，无法自动将旧版 .doc 转换为 .docx，请先手工另存为 .docx 后重试。");
+}

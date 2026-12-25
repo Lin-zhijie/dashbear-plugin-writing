@@ -73,6 +73,7 @@ export function createDashBearPlugin(
         case "object.workspaces":
         case "object.preview":
         case "object.asset":
+        case "object.references":
           return writingLibrary(scope.workspaceRoot, action, data);
         case "writing.list":
           return writingLibrary(scope.workspaceRoot, "list", data);
@@ -110,6 +111,18 @@ export function createDashBearPlugin(
           return writingLibrary(scope.workspaceRoot, "asset insertCitation", data);
         case "writing.check":
           return writingLibrary(scope.workspaceRoot, "check", data);
+        case "writing.templateInspect":
+          return writingLibrary(scope.workspaceRoot, "template inspect", data);
+        case "writing.templateDiff":
+          return writingLibrary(scope.workspaceRoot, "template diff", data);
+        case "writing.assemble":
+          return writingLibrary(scope.workspaceRoot, "assemble", data);
+        case "writing.auditPagination":
+          return writingLibrary(scope.workspaceRoot, "audit-pagination", data);
+        case "writing.lock":
+          return writingLibrary(scope.workspaceRoot, "lock", data);
+        case "writing.unlock":
+          return writingLibrary(scope.workspaceRoot, "unlock", data);
         case "writing.exportClean":
           return writingLibrary(scope.workspaceRoot, "export clean", data);
         case "writing.exportPdf":

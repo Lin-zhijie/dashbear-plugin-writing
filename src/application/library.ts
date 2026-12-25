@@ -28,7 +28,12 @@ import {
   resolveRevisionInDocx,
   type DocType,
 } from "../core/ooxml.js";
-import { exportDocxToPdf } from "./export.js";
+import { exportDocxToPdf, convertDocToDocx } from "./export.js";
+import { diffTemplateDocx, inspectTemplateDocx } from "../core/template-analyzer.js";
+import { assembleTemplateFaithfulDocx, assemblySpecSchema } from "../core/assembler.js";
+import { runCheckV2 } from "../core/check-v2.js";
+import { auditPdfPagination } from "./pagination-audit.js";
+import os from "node:os";
 
 export const docTypeSchema = z.enum(["proposal", "thesis", "paper", "report"]);
 
@@ -65,10 +70,16 @@ const recordSchema = z
     title: z.string(),
     docType: docTypeSchema.default("proposal"),
     fundingType: z.string().optional(),
+    fundingProfile: z.enum(["nsfc", "most-key-rd", "provincial", "thesis", "general"]).optional(),
+    role: z.enum(["draft", "template"]).default("draft"),
+    readOnly: z.boolean().default(false),
+    sourceTemplateKey: z.string().optional(),
     targetChars: z.number().int().positive().optional(),
     note: z.string().default(""),
     editedBy: z.enum(["human", "ai"]).default("human"),
     contentSha256: z.string(),
+    pdfPageCount: z.number().int().positive().optional(),
+    pdfExportedAt: z.string().optional(),
     assetLinks: z.array(assetLinkSchema).default([]),
     linkedRuns: z
       .array(
@@ -225,8 +236,31 @@ async function rebuildRootIndex(workspaceRoot: string) {
   await atomicOverwrite(indexFile, content);
 }
 
+function assertWritable(rec: WritingRecord) {
+  if (rec.readOnly) {
+    throw Error(
+      `文稿「${rec.title}」（${rec.key}）已锁定为只读官方模板，禁止直接修改。请先通过 dashbear-writing create --key <新标识> --from-doc ${rec.key} 派生新草稿。`,
+    );
+  }
+}
+
+async function readDocOrDocxBytes(filePath: string): Promise<Buffer> {
+  const abs = path.resolve(filePath);
+  if (abs.toLowerCase().endsWith(".doc") && !abs.toLowerCase().endsWith(".docx")) {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "dashbear-doc-conv-"));
+    const outDocx = path.join(tmpDir, "converted.docx");
+    try {
+      await convertDocToDocx(abs, outDocx);
+      return await fs.readFile(outDocx);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+  return fs.readFile(abs);
+}
+
 /**
- * 申请书专项体检：结构五维完整性 + 格式/套话/修订/批注/血缘状态，并落盘 reviews/check-latest.json。
+ * 申请书专项体检（兼容入口，已全面升级至 runCheckV2）。
  */
 function runProposalCheck(rec: WritingRecord, inspection: Awaited<ReturnType<typeof inspectDocx>>) {
   const issues: Array<{ level: "warn" | "info"; code: string; message: string; paragraphId?: string }> = [];
@@ -321,15 +355,45 @@ export async function writingLibrary(
     };
   }
 
+  if (action === "template inspect") {
+    let bytes: Buffer;
+    let sourceLabel = "";
+    if (typeof input.file === "string" && input.file.trim()) {
+      bytes = await readDocOrDocxBytes(input.file.trim());
+      sourceLabel = path.resolve(input.file.trim());
+    } else if (typeof input.key === "string" && input.key.trim()) {
+      const s = await docState(workspaceRoot, input.key.trim());
+      if (!s.record || !s.rawDocx) throw Error("未找到文稿：" + input.key);
+      bytes = s.rawDocx;
+      sourceLabel = `${s.relativeDir}/document.docx`;
+    } else {
+      throw Error("template inspect 需要提供 --file <模板路径> 或 --key <文稿标识>");
+    }
+    const analysis = await inspectTemplateDocx(bytes);
+    return { source: sourceLabel, ...analysis };
+  }
+
+  if (action === "template diff") {
+    const fromArg = typeof input.from === "string" ? input.from.trim() : "";
+    const toArg = typeof input.to === "string" ? input.to.trim() : "";
+    if (!fromArg || !toArg) throw Error("template diff 需要提供 --from <旧模板> 与 --to <新模板>");
+    const [fromBytes, toBytes] = await Promise.all([
+      readDocOrDocxBytes(fromArg),
+      readDocOrDocxBytes(toArg),
+    ]);
+    return diffTemplateDocx(fromBytes, toBytes);
+  }
+
   if (action === "list") {
     const keys = await listAllKeys(workspaceRoot);
     const items = [];
     for (const k of keys) {
       const s = await docState(workspaceRoot, k).catch(() => null);
       if (!s?.record) continue;
-      const [readmeExists, hasPdf, checkRaw, docxStat] = await Promise.all([
+      const [readmeExists, hasPdf, hasCleanDocx, checkRaw, docxStat] = await Promise.all([
         existsFile(s.readmeFile),
         existsFile(path.join(s.baseDir, "exports", "submission.pdf")),
+        existsFile(path.join(s.baseDir, "exports", "clean.docx")),
         readText(path.join(s.baseDir, "reviews", "check-latest.json")),
         fs.stat(s.docxFile).catch(() => null),
       ]);
@@ -355,6 +419,10 @@ export async function writingLibrary(
         title: s.record.title,
         docType: s.record.docType,
         fundingType: s.record.fundingType,
+        fundingProfile: s.record.fundingProfile,
+        role: s.record.role ?? "draft",
+        readOnly: Boolean(s.record.readOnly),
+        sourceTemplateKey: s.record.sourceTemplateKey,
         targetChars: s.record.targetChars,
         note: s.record.note,
         editedBy: s.record.editedBy,
@@ -365,8 +433,12 @@ export async function writingLibrary(
         relativeDir: s.relativeDir,
         docxPath: `${s.relativeDir}/document.docx`,
         docxBytes: s.rawDocx?.length ?? 0,
+        hasCleanDocx,
+        cleanDocxPath: hasCleanDocx ? `${s.relativeDir}/exports/clean.docx` : undefined,
         hasPdf,
         pdfPath: hasPdf ? `${s.relativeDir}/exports/submission.pdf` : undefined,
+        pdfPageCount: s.record.pdfPageCount,
+        pdfExportedAt: s.record.pdfExportedAt,
         readmePath: `${s.relativeDir}/README.md`,
         readmeExists,
         stats: cachedStats,
@@ -498,6 +570,54 @@ export async function writingLibrary(
     };
   }
 
+  if (action === "object.references") {
+    const targetPluginId = typeof input.targetPluginId === "string" ? input.targetPluginId.trim() : "";
+    const targetKind = typeof input.targetKind === "string" ? input.targetKind.trim() : "";
+    const targetKey = typeof input.targetKey === "string" ? input.targetKey.trim() : "";
+    const keys = await listAllKeys(workspaceRoot);
+    const items: Array<{
+      sourcePluginId: string;
+      sourceKind: string;
+      sourceKey: string;
+      sourceTitle: string;
+      sourceUri: string;
+      targetPluginId: string;
+      targetKind: string;
+      targetKey: string;
+      targetUri: string;
+      role?: string;
+      label?: string;
+      updatedAt?: string;
+    }> = [];
+    for (const k of keys) {
+      try {
+        const s = await docState(workspaceRoot, k);
+        if (!s.record || !Array.isArray(s.record.assetLinks)) continue;
+        const sourceUri = `dashbear://plugin/writing/document/${encodeURIComponent(s.key)}`;
+        for (const link of s.record.assetLinks) {
+          if (targetPluginId && link.pluginId !== targetPluginId) continue;
+          if (targetKind && link.kind !== targetKind) continue;
+          if (targetKey && link.key !== targetKey) continue;
+          items.push({
+            sourcePluginId: "writing",
+            sourceKind: "document",
+            sourceKey: s.key,
+            sourceTitle: s.record.title,
+            sourceUri,
+            targetPluginId: link.pluginId,
+            targetKind: link.kind,
+            targetKey: link.key,
+            targetUri: link.uri,
+            role: link.role,
+            ...(link.label ? { label: link.label } : {}),
+            updatedAt: link.syncedAt || s.record.updatedAt,
+          });
+        }
+      } catch {}
+    }
+    return { items };
+  }
+
   if (action === "show" || action === "load") {
     const key = String(input.key || "");
     const s = await docState(workspaceRoot, key);
@@ -589,6 +709,17 @@ export async function writingLibrary(
       const title = String(input.title || key).trim() || key;
       const docType = docTypeSchema.parse(input.docType ?? "proposal");
       const fundingType = typeof input.fundingType === "string" ? input.fundingType.trim() || undefined : undefined;
+      const fundingProfile =
+        typeof input.fundingProfile === "string" &&
+        ["nsfc", "most-key-rd", "provincial", "thesis", "general"].includes(input.fundingProfile)
+          ? (input.fundingProfile as WritingRecord["fundingProfile"])
+          : undefined;
+      const role = input.role === "template" ? "template" : "draft";
+      const readOnly = input.readOnly === true || role === "template";
+      const fromDocKey =
+        typeof input.fromDoc === "string" && input.fromDoc.trim()
+          ? segment(input.fromDoc.trim())
+          : undefined;
       const targetChars = typeof input.targetChars === "number" && input.targetChars > 0 ? Math.floor(input.targetChars) : undefined;
       const note = typeof input.note === "string" ? input.note.trim() : "";
 
@@ -596,10 +727,16 @@ export async function writingLibrary(
       if (s.record) throw Error("文稿已存在：" + key);
 
       let docxBytes: Buffer;
-      if (typeof input.docxBase64 === "string" && input.docxBase64.length > 0) {
+      let inheritedFunding = fundingType;
+      if (fromDocKey) {
+        const src = await docState(workspaceRoot, fromDocKey);
+        if (!src.record || !src.rawDocx) throw Error("来源模板/文稿不存在：" + fromDocKey);
+        docxBytes = src.rawDocx;
+        if (!inheritedFunding) inheritedFunding = src.record.fundingType;
+      } else if (typeof input.docxBase64 === "string" && input.docxBase64.length > 0) {
         docxBytes = Buffer.from(input.docxBase64, "base64");
       } else if (typeof input.file === "string" && input.file.trim()) {
-        docxBytes = await fs.readFile(path.resolve(input.file.trim()));
+        docxBytes = await readDocOrDocxBytes(input.file.trim());
       } else {
         docxBytes = await createStarterDocx({ title, docType, fundingType });
       }
@@ -611,13 +748,24 @@ export async function writingLibrary(
         key,
         title,
         docType,
-        ...(fundingType ? { fundingType } : {}),
+        ...(inheritedFunding ? { fundingType: inheritedFunding } : {}),
+        ...(fundingProfile ? { fundingProfile } : {}),
+        role: fromDocKey ? "draft" : role,
+        readOnly: fromDocKey ? false : readOnly,
+        ...(fromDocKey ? { sourceTemplateKey: fromDocKey } : {}),
         ...(targetChars ? { targetChars } : {}),
         note,
         editedBy: "human",
         contentSha256: hashBytes(docxBytes),
         assetLinks: [],
-        history: [{ at: now, action, contentSha256: hashBytes(docxBytes) }],
+        history: [
+          {
+            at: now,
+            action: fromDocKey ? "create-from-doc" : action,
+            ...(fromDocKey ? { fromDoc: fromDocKey } : {}),
+            contentSha256: hashBytes(docxBytes),
+          },
+        ],
         updatedAt: now,
       };
       await atomic(s.docxFile, docxBytes, null);
@@ -627,10 +775,107 @@ export async function writingLibrary(
       return {
         key,
         title,
+        role: rec.role,
+        readOnly: rec.readOnly,
+        ...(fromDocKey ? { sourceTemplateKey: fromDocKey } : {}),
         workspaceDir: s.relativeDir,
         docxPath: `${s.relativeDir}/document.docx`,
         readmePath: `${s.relativeDir}/README.md`,
         contentSha256: rec.contentSha256,
+      };
+    }
+
+    if (action === "lock" || action === "unlock") {
+      const key = String(input.key || "");
+      const s = await docState(workspaceRoot, key);
+      if (!s.record || !s.rawRecord) throw Error("未找到文稿：" + key);
+      const nextReadOnly = action === "lock";
+      const now = new Date().toISOString();
+      const updated: WritingRecord = {
+        ...s.record,
+        readOnly: nextReadOnly,
+        ...(nextReadOnly && input.role === "template" ? { role: "template" } : {}),
+        updatedAt: now,
+      };
+      await atomic(s.recordFile, json(updated), s.rawRecord);
+      return { key, readOnly: updated.readOnly, role: updated.role };
+    }
+
+    if (action === "assemble") {
+      const key = String(input.key || "");
+      const s = await docState(workspaceRoot, key);
+      if (!s.record || !s.rawDocx || !s.rawRecord) throw Error("未找到文稿：" + key);
+      assertWritable(s.record);
+      if (typeof input.baseSha256 === "string" && input.baseSha256 !== s.actualSha256) {
+        throw Error("主稿版本已变化，请先 show 核对最新 actualSha256");
+      }
+      let rawSpec: unknown = input.spec;
+      let specDir = workspaceRoot;
+      if (typeof rawSpec === "string") {
+        const trimmed = rawSpec.trim();
+        if (trimmed.startsWith("{")) {
+          rawSpec = JSON.parse(trimmed);
+        } else {
+          const specAbs = path.resolve(trimmed);
+          specDir = path.dirname(specAbs);
+          rawSpec = JSON.parse(await fs.readFile(specAbs, "utf8"));
+        }
+      }
+      const spec = assemblySpecSchema.parse(rawSpec);
+      let baseBytes = s.rawDocx;
+      if (spec.baseTemplate) {
+        const tplAbs = path.isAbsolute(spec.baseTemplate)
+          ? spec.baseTemplate
+          : path.resolve(specDir, spec.baseTemplate);
+        baseBytes = await readDocOrDocxBytes(tplAbs);
+      }
+      const backup = await backupDocx(s.baseDir, s.rawDocx, "backup-assemble");
+      const assembled = await assembleTemplateFaithfulDocx({
+        workspaceRoot,
+        baseDocxBytes: baseBytes,
+        spec,
+        specDir,
+      });
+      const nextSha = hashBytes(assembled.bytes);
+      const now = new Date().toISOString();
+      // 合并新挂载的绘图台活态血缘（同 URI 覆盖为最新快照，保留既有文献引文血缘）
+      const newUris = new Set(assembled.assetLinks.map((a) => a.uri));
+      const mergedLinks: AssetLink[] = [
+        ...s.record.assetLinks.filter((a) => !newUris.has(a.uri)),
+        ...assembled.assetLinks,
+      ];
+      const updated: WritingRecord = {
+        ...s.record,
+        editedBy: "ai",
+        contentSha256: nextSha,
+        assetLinks: mergedLinks,
+        updatedAt: now,
+        history: [
+          ...s.record.history.slice(-30),
+          {
+            at: now,
+            action: "assemble",
+            backup,
+            sectionsInserted: assembled.summary.sectionsInserted,
+            embeddedFigures: assembled.summary.embeddedFigures,
+            contentSha256: nextSha,
+          },
+        ],
+      };
+      await atomic(s.docxFile, assembled.bytes, s.rawDocx);
+      await atomic(s.recordFile, json(updated), s.rawRecord);
+      await appendReadmeEntry(
+        s.baseDir,
+        updated,
+        `原模板保真合稿（合入 ${assembled.summary.sectionsInserted} 节、嵌入 ${assembled.summary.embeddedFigures} 张活态图、清理 ${assembled.summary.removedPromptParagraphs} 条模板提示语、修复 ${assembled.summary.fixedExactRowHeights} 处固定行高，备份 \`${backup}\`）`,
+      );
+      await rebuildRootIndex(workspaceRoot);
+      return {
+        key,
+        contentSha256: nextSha,
+        backup,
+        summary: assembled.summary,
+        assetLinks: assembled.assetLinks,
       };
     }
 
@@ -639,6 +884,7 @@ export async function writingLibrary(
       const autosave = input.autosave === true;
       const s = await docState(workspaceRoot, key);
       if (!s.record || !s.rawDocx || !s.rawRecord) throw Error("未找到文稿：" + key);
+      assertWritable(s.record);
       const expectSha256 = typeof input.expectSha256 === "string" ? input.expectSha256 : undefined;
       if (expectSha256 && expectSha256 !== s.actualSha256) {
         throw Error("磁盘主稿已在外部更新，请刷新后再保存");
@@ -677,6 +923,7 @@ export async function writingLibrary(
       if (!paraId || !text) throw Error("缺少段落 ID 或批注内容");
       const s = await docState(workspaceRoot, key);
       if (!s.record || !s.rawDocx || !s.rawRecord) throw Error("未找到文稿：" + key);
+      assertWritable(s.record);
       if (typeof input.baseSha256 === "string" && input.baseSha256 !== s.actualSha256) {
         throw Error("主稿版本已变化，请先 show 核对最新 actualSha256");
       }
@@ -729,6 +976,7 @@ export async function writingLibrary(
       if (!paraId || !oldText) throw Error("缺少段落 ID 或待替换原文");
       const s = await docState(workspaceRoot, key);
       if (!s.record || !s.rawDocx || !s.rawRecord) throw Error("未找到文稿：" + key);
+      assertWritable(s.record);
       if (typeof input.baseSha256 === "string" && input.baseSha256 !== s.actualSha256) {
         throw Error("主稿版本已变化（可能刚被人工编辑），请先 show 核对最新 actualSha256");
       }
@@ -766,6 +1014,7 @@ export async function writingLibrary(
       const decision = input.decision === "reject" ? "reject" : "accept";
       const s = await docState(workspaceRoot, key);
       if (!s.record || !s.rawDocx || !s.rawRecord) throw Error("未找到文稿：" + key);
+      assertWritable(s.record);
       const backup = await backupDocx(s.baseDir, s.rawDocx, "backup");
       const { bytes: nextBytes, resolvedCount } = await resolveRevisionInDocx(s.rawDocx, {
         revisionId,
@@ -977,7 +1226,22 @@ export async function writingLibrary(
       const s = await docState(workspaceRoot, key);
       if (!s.record || !s.rawDocx || !s.rawRecord) throw Error("未找到文稿：" + key);
       const inspection = await inspectDocx(s.rawDocx);
-      const report = runProposalCheck(s.record, inspection);
+      const report = await runCheckV2({
+        workspaceRoot,
+        key: s.record.key,
+        docType: s.record.docType,
+        fundingType: s.record.fundingType,
+        fundingProfile:
+          typeof input.fundingProfile === "string"
+            ? input.fundingProfile
+            : s.record.fundingProfile,
+        targetChars: s.record.targetChars,
+        assetLinkCount: s.record.assetLinks.length,
+        docxBytes: s.rawDocx,
+        inspection,
+        enforcePureBw: input.enforcePureBw === true,
+        enforceZeroTableShading: input.enforceZeroTableShading === true,
+      });
       const reportFile = await within(s.baseDir, "reviews", "check-latest.json");
       await atomicOverwrite(reportFile, json(report));
       const updated: WritingRecord = {
@@ -987,6 +1251,26 @@ export async function writingLibrary(
       };
       await atomic(s.recordFile, json(updated), s.rawRecord);
       return { ...report, reportPath: `${s.relativeDir}/reviews/check-latest.json` };
+    }
+
+    if (action === "audit-pagination") {
+      const key = String(input.key || "");
+      const s = await docState(workspaceRoot, key);
+      if (!s.record || !s.rawRecord) throw Error("未找到文稿：" + key);
+      const pdfFile =
+        typeof input.pdf === "string" && input.pdf.trim()
+          ? path.resolve(input.pdf.trim())
+          : await within(s.baseDir, "exports", "submission.pdf");
+      const audit = await auditPdfPagination(pdfFile);
+      const reportFile = await within(s.baseDir, "reviews", "pagination-audit.json");
+      await atomicOverwrite(reportFile, json(audit));
+      const updated: WritingRecord = {
+        ...s.record,
+        pdfPageCount: audit.pageCount,
+        updatedAt: new Date().toISOString(),
+      };
+      await atomic(s.recordFile, json(updated), s.rawRecord);
+      return { ...audit, reportPath: `${s.relativeDir}/reviews/pagination-audit.json` };
     }
 
     if (action === "export clean") {
@@ -1002,10 +1286,34 @@ export async function writingLibrary(
     if (action === "export pdf") {
       const key = String(input.key || "");
       const s = await docState(workspaceRoot, key);
-      if (!s.record || !s.rawDocx) throw Error("未找到文稿：" + key);
+      if (!s.record || !s.rawDocx || !s.rawRecord) throw Error("未找到文稿：" + key);
       const outPath = await within(s.baseDir, "exports", "submission.pdf");
       const res = await exportDocxToPdf(s.docxFile, outPath);
-      return { key, path: `${s.relativeDir}/exports/submission.pdf`, ...res };
+      const now = new Date().toISOString();
+      let pdfPageCount: number | undefined;
+      try {
+        const audit = await auditPdfPagination(outPath);
+        pdfPageCount = audit.pageCount;
+      } catch {}
+      // 同步落盘最终主稿哈希与 PDF 页数/导出时间，确保 Word COM 终版哈希唯一真源
+      const latestDocx = await readBytes(s.docxFile);
+      const syncedSha = latestDocx ? hashBytes(latestDocx) : s.record.contentSha256;
+      const updated: WritingRecord = {
+        ...s.record,
+        contentSha256: syncedSha,
+        ...(pdfPageCount ? { pdfPageCount } : {}),
+        pdfExportedAt: now,
+        updatedAt: now,
+      };
+      await atomic(s.recordFile, json(updated), s.rawRecord);
+      return {
+        key,
+        path: `${s.relativeDir}/exports/submission.pdf`,
+        contentSha256: syncedSha,
+        ...(pdfPageCount ? { pdfPageCount } : {}),
+        pdfExportedAt: now,
+        ...res,
+      };
     }
 
     if (action === "sync") {

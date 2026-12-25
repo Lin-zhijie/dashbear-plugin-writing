@@ -69,18 +69,48 @@ async function main() {
 
   const root = resolveRoot(flags);
   const twoWord = `${cmd1} ${cmd2}`.trim();
-  const action = ["comment add", "comment delete", "suggest replace", "revision resolve", "variant add", "variant list", "export clean", "export pdf"].includes(twoWord)
-    ? twoWord
-    : cmd1;
+  const multiWordCommands = [
+    "comment add",
+    "comment delete",
+    "suggest replace",
+    "revision resolve",
+    "revision accept",
+    "revision reject",
+    "template inspect",
+    "template diff",
+    "variant add",
+    "variant list",
+    "export clean",
+    "export pdf",
+  ];
+  let action = multiWordCommands.includes(twoWord) ? twoWord : cmd1;
+  let decision = flags.decision;
+  if (action === "revision accept") {
+    action = "revision resolve";
+    decision = "accept";
+  } else if (action === "revision reject") {
+    action = "revision resolve";
+    decision = "reject";
+  }
 
   const payload: Record<string, unknown> = {
-    key: typeof flags.key === "string" ? flags.key : positionals[action.includes(" ") ? 2 : 1],
+    key: typeof flags.key === "string" ? flags.key : positionals[multiWordCommands.includes(twoWord) ? 2 : 1],
     title: flags.title,
     docType: flags.type,
     fundingType: flags.funding,
+    fundingProfile: flags["funding-profile"],
+    fromDoc: flags["from-doc"],
+    role: flags.role,
+    readOnly: flags["read-only"] === true,
     targetChars: typeof flags["target-chars"] === "string" ? Number(flags["target-chars"]) : undefined,
     note: flags.note,
     file: flags.file,
+    from: flags.from,
+    to: flags.to,
+    spec: flags.spec,
+    pdf: flags.pdf,
+    enforcePureBw: flags["enforce-pure-bw"] === true,
+    enforceZeroTableShading: flags["enforce-zero-table-shading"] === true,
     section: flags.section,
     para: flags.para,
     text: flags.text,
@@ -91,7 +121,7 @@ async function main() {
     baseSha256: flags["base-sha256"],
     author: flags.author,
     revisionId: flags["revision-id"],
-    decision: flags.decision,
+    decision,
     commentId: flags["comment-id"],
   };
 

@@ -38,6 +38,10 @@ type DocSummary = {
   title: string;
   docType: "proposal" | "thesis" | "paper" | "report";
   fundingType?: string;
+  fundingProfile?: string;
+  role?: "draft" | "template";
+  readOnly?: boolean;
+  sourceTemplateKey?: string;
   targetChars?: number;
   note?: string;
   editedBy?: "human" | "ai";
@@ -48,8 +52,12 @@ type DocSummary = {
   relativeDir: string;
   docxPath?: string;
   docxBytes?: number;
+  hasCleanDocx?: boolean;
+  cleanDocxPath?: string;
   hasPdf?: boolean;
   pdfPath?: string;
+  pdfPageCount?: number;
+  pdfExportedAt?: string;
   readmePath: string;
   readmeExists: boolean;
   stats?: {
@@ -104,9 +112,15 @@ type LoadedDoc = {
     title: string;
     docType: "proposal" | "thesis" | "paper" | "report";
     fundingType?: string;
+    fundingProfile?: string;
+    role?: "draft" | "template";
+    readOnly?: boolean;
+    sourceTemplateKey?: string;
     targetChars?: number;
     note?: string;
     contentSha256: string;
+    pdfPageCount?: number;
+    pdfExportedAt?: string;
     assetLinks: AssetLink[];
     updatedAt: string;
   };
@@ -203,6 +217,7 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
   const readyAtRef = useRef<number>(0);
+  const userInteractedRef = useRef<boolean>(false);
   const savedRevisionRef = useRef<number>(0);
   const savingRef = useRef<boolean>(false);
   const loadingDocRef = useRef<boolean>(false);
@@ -253,6 +268,7 @@ export function App() {
       setRefreshing(true);
       try {
         const data = await bridge.invoke<LoadedDoc>("writing.load", { key });
+        userInteractedRef.current = false;
         setLoaded(data);
         setActiveKey(key);
         setView("editor");
@@ -288,9 +304,11 @@ export function App() {
           }
           return true;
         }
-        const stat = await bridge.invoke<{ actualSha256: string }>("writing.stat", { key: current.record.key });
+        const stat = await bridge.invoke<{ actualSha256: string; docxBytes?: number }>("writing.stat", {
+          key: current.record.key,
+        });
         if (stat?.actualSha256 && stat.actualSha256 !== current.actualSha256) {
-          if (!dirtyRef.current) {
+          if (!dirtyRef.current || !userInteractedRef.current) {
             const next = await loadDoc(current.record.key);
             void refreshList();
             notify(`检测到文稿已在磁盘更新（${next.inspection.stats.totalChars.toLocaleString()} 字），已自动同步`);
@@ -456,6 +474,15 @@ export function App() {
       const current = loadedRef.current;
       const editor = editorRef.current;
       if (!current || !editor || savingRef.current) return;
+      if (current.record.readOnly) {
+        setDirty(false);
+        if (!options.silent) notify("当前为只读官方模板，请先派生新草稿后再编辑", true);
+        return;
+      }
+      if (options.autosave && !userInteractedRef.current) {
+        setDirty(false);
+        return;
+      }
       if (autoSaveTimerRef.current) {
         window.clearTimeout(autoSaveTimerRef.current);
         autoSaveTimerRef.current = null;
@@ -491,7 +518,16 @@ export function App() {
           notify(res.saved ? "已保存主稿快照" : "内容已是最新");
         }
       } catch (e) {
-        notify(e instanceof Error ? e.message : String(e), true);
+        const msg = e instanceof Error ? e.message : String(e);
+        if (msg.includes("已在外部更新")) {
+          setDiskUpdateAvailable(true);
+          if (!userInteractedRef.current) {
+            setDirty(false);
+            void checkDiskUpdate({ force: true, silent: false });
+            return;
+          }
+        }
+        notify(msg, true);
       } finally {
         savingRef.current = false;
         setSaving(false);
@@ -545,8 +581,23 @@ export function App() {
       const delta = e.deltaY < 0 ? 0.1 : -0.1;
       applyZoom(cur + delta);
     };
+    const markUserInput = () => {
+      if (Date.now() - readyAtRef.current >= 200) {
+        userInteractedRef.current = true;
+      }
+    };
     host.addEventListener("wheel", onWheel, { passive: false, capture: true });
-    return () => host.removeEventListener("wheel", onWheel, { capture: true });
+    host.addEventListener("keydown", markUserInput, { capture: true });
+    host.addEventListener("beforeinput", markUserInput, { capture: true });
+    host.addEventListener("paste", markUserInput, { capture: true });
+    host.addEventListener("drop", markUserInput, { capture: true });
+    return () => {
+      host.removeEventListener("wheel", onWheel, { capture: true });
+      host.removeEventListener("keydown", markUserInput, { capture: true });
+      host.removeEventListener("beforeinput", markUserInput, { capture: true });
+      host.removeEventListener("paste", markUserInput, { capture: true });
+      host.removeEventListener("drop", markUserInput, { capture: true });
+    };
   }, [applyZoom, loaded?.record.key, docVersion]);
 
   // Ctrl+S / Ctrl+= / Ctrl+- / Ctrl+0 快捷键
@@ -804,6 +855,41 @@ export function App() {
     }
   };
 
+  const handleExportClean = async () => {
+    if (!loaded) return;
+    if (dirty && !loaded.record.readOnly) await handleSave();
+    try {
+      const res = await bridge.invoke<{ path: string }>("writing.exportClean", {
+        key: loaded.record.key,
+      });
+      await loadDoc(loaded.record.key);
+      void refreshList();
+      notify(`干净投稿版已导出：${res.path}`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), true);
+    }
+  };
+
+  const handleDeriveDraftFromTemplate = async () => {
+    if (!loaded) return;
+    const baseKey = loaded.record.key.replace(/-template$/i, "");
+    const nextKey = `${baseKey}-draft-${new Date().toISOString().slice(5, 10).replace("-", "")}`;
+    try {
+      const created = await bridge.invoke<{ key: string }>("writing.create", {
+        key: nextKey,
+        title: `${loaded.record.title}（草稿）`,
+        docType: loaded.record.docType,
+        fundingType: loaded.record.fundingType,
+        fromDoc: loaded.record.key,
+      });
+      await refreshList();
+      await loadDoc(created.key);
+      notify(`已基于官方模板派生新草稿：${created.key}`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), true);
+    }
+  };
+
   const handleExportPdf = async () => {
     if (!loaded) return;
     if (dirty) await handleSave();
@@ -1055,20 +1141,30 @@ export function App() {
                           <button
                             type="button"
                             className="w-btn w-btn-sm"
-                            title="在本机 Microsoft Word 或 WPS 中打开"
+                            title="打开主稿 .docx（本机 Microsoft Word / WPS）"
                             onClick={() => void bridge.openInOs(doc.docxPath!)}
                           >
-                            <ExternalLink size={12} />本地 Word
+                            <ExternalLink size={12} />主稿 .docx
+                          </button>
+                        )}
+                        {bridge.mode === "embedded" && doc.cleanDocxPath && (
+                          <button
+                            type="button"
+                            className="w-btn w-btn-sm"
+                            title="打开去修订干净投稿版 exports/clean.docx"
+                            onClick={() => void bridge.openInOs(doc.cleanDocxPath!)}
+                          >
+                            <FileText size={12} />clean.docx
                           </button>
                         )}
                         {bridge.mode === "embedded" && doc.pdfPath && (
                           <button
                             type="button"
                             className="w-btn w-btn-sm"
-                            title="打开已导出的投稿级 PDF"
+                            title={`打开投稿级 PDF${doc.pdfPageCount ? `（共 ${doc.pdfPageCount} 页）` : ""}`}
                             onClick={() => void bridge.openInOs(doc.pdfPath!)}
                           >
-                            <FileText size={12} />PDF
+                            <FileText size={12} />PDF{doc.pdfPageCount ? `·${doc.pdfPageCount}p` : ""}
                           </button>
                         )}
                         {bridge.host?.openFile && doc.readmeExists && (
@@ -1125,13 +1221,24 @@ export function App() {
                 ))}
               </select>
               {loaded && (
-                <span className={`w-pill ${saving ? "is-accent" : dirty ? "is-accent" : "is-ok"}`}>
-                  {saving
-                    ? "保存中…"
-                    : dirty
-                      ? "自动同步中…"
-                      : `${loaded.inspection.stats.totalChars.toLocaleString()} 字 · 已保存`}
+                <span className={`w-pill ${loaded.record.readOnly ? "is-warn" : saving ? "is-accent" : dirty ? "is-accent" : "is-ok"}`}>
+                  {loaded.record.readOnly
+                    ? "官方模板（只读锁定）"
+                    : saving
+                      ? "保存中…"
+                      : dirty
+                        ? "自动同步中…"
+                        : `${loaded.inspection.stats.totalChars.toLocaleString()} 字 · 已保存`}
                 </span>
+              )}
+              {loaded?.record.readOnly && (
+                <button
+                  type="button"
+                  className="w-btn w-btn-sm w-btn-primary"
+                  onClick={() => void handleDeriveDraftFromTemplate()}
+                >
+                  基于此模板派生草稿
+                </button>
               )}
               {diskUpdateAvailable && (
                 <button
@@ -1180,23 +1287,62 @@ export function App() {
                   <button type="button" className="w-btn" onClick={() => void handleRunCheck()}>
                     <ShieldCheck size={13} />体检
                   </button>
-                  <button type="button" className="w-btn" onClick={() => void handleExportPdf()}>
-                    <FileText size={13} />导出 PDF
+                  <button
+                    type="button"
+                    className="w-btn"
+                    title="导出无修订无批注的干净投稿版 exports/clean.docx"
+                    onClick={() => void handleExportClean()}
+                  >
+                    <FileText size={13} />
+                    {loaded.files.exports.includes("clean.docx") ? "更新 clean.docx" : "导出干净版"}
+                  </button>
+                  <button
+                    type="button"
+                    className="w-btn"
+                    title={
+                      loaded.record.pdfExportedAt
+                        ? `上次导出：${formatShortTime(loaded.record.pdfExportedAt)}${loaded.record.pdfPageCount ? ` · 共 ${loaded.record.pdfPageCount} 页` : ""}`
+                        : "导出投稿级 submission.pdf"
+                    }
+                    onClick={() => void handleExportPdf()}
+                  >
+                    <FileText size={13} />
+                    导出 PDF{loaded.record.pdfPageCount ? ` (${loaded.record.pdfPageCount}p)` : ""}
                   </button>
                   {bridge.mode === "embedded" && (
                     <button
                       type="button"
                       className="w-btn"
-                      title="在本机 Microsoft Word 或 WPS 中打开精排"
+                      title="在本机 Microsoft Word 或 WPS 中打开主稿 .docx"
                       onClick={() => void bridge.openInOs(loaded.docxPath)}
                     >
-                      <ExternalLink size={13} />本地 Word
+                      <ExternalLink size={13} />主稿 Word
+                    </button>
+                  )}
+                  {bridge.mode === "embedded" && loaded.files.exports.includes("clean.docx") && (
+                    <button
+                      type="button"
+                      className="w-btn"
+                      title="打开 exports/clean.docx"
+                      onClick={() => void bridge.openInOs(`${loaded.workspaceDir}/exports/clean.docx`)}
+                    >
+                      <ExternalLink size={13} />clean.docx
+                    </button>
+                  )}
+                  {bridge.mode === "embedded" && loaded.files.exports.includes("submission.pdf") && (
+                    <button
+                      type="button"
+                      className="w-btn"
+                      title="打开投稿级 exports/submission.pdf"
+                      onClick={() => void bridge.openInOs(`${loaded.workspaceDir}/exports/submission.pdf`)}
+                    >
+                      <ExternalLink size={13} />打开 PDF
                     </button>
                   )}
                   <button
                     type="button"
                     className="w-btn w-btn-primary"
-                    disabled={saving || !dirty}
+                    disabled={saving || !dirty || Boolean(loaded.record.readOnly)}
                     onClick={() => void handleSave()}
                   >
                     <Save size={13} />
@@ -1548,7 +1694,15 @@ export function App() {
                   }}
                   onChange={(change: DocumentChange) => {
                     if (change.source) return;
-                    if (Date.now() - readyAtRef.current < 450 && change.revision === savedRevisionRef.current) return;
+                    if (loadedRef.current?.record.readOnly) {
+                      savedRevisionRef.current = change.revision;
+                      return;
+                    }
+                    // 忽略编辑器初始化或大文档字体/分页重排触发的伪脏态，避免阻断 AI 磁盘热重载
+                    if (!userInteractedRef.current || Date.now() - readyAtRef.current < 800) {
+                      savedRevisionRef.current = change.revision;
+                      return;
+                    }
                     if (change.revision === savedRevisionRef.current) return;
                     setDirty(true);
                     scheduleAutoSave();

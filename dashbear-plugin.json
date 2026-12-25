@@ -53,7 +53,8 @@
   "artifactWorkspace": {
     "action": "object.workspace",
     "listAction": "object.workspaces",
-    "assetAction": "object.asset"
+    "assetAction": "object.asset",
+    "referencesAction": "object.references"
   },
   "standalone": {
     "label": "写作台独立版",
