@@ -4,15 +4,22 @@ import "@docx-editor.dev/react/styles.css";
 import type { DocumentChange, Editor } from "@docx-editor.dev/core/contracts/editor";
 import zhCN from "@docx-editor.dev/i18n/zh-CN";
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   ExternalLink,
   FilePlus2,
   FileText,
   FolderOpen,
+  History,
   Image as ImageIcon,
   Layers,
+  Lock,
   MessageSquare,
   Minus,
   PanelLeft,
@@ -22,6 +29,7 @@ import {
   Save,
   Search,
   ShieldCheck,
+  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -33,6 +41,13 @@ import {
 
 const EMPTY_FONTS = [] as const;
 
+type SuggestedDocLineage = {
+  baseKey: string;
+  label: string;
+  keys: string[];
+  titles: string[];
+};
+
 type DocSummary = {
   key: string;
   title: string;
@@ -42,6 +57,15 @@ type DocSummary = {
   role?: "draft" | "template";
   readOnly?: boolean;
   sourceTemplateKey?: string;
+  supersedes?: string;
+  archived?: boolean;
+  archivedAt?: string;
+  supersededBy?: string[];
+  lineage?: string[];
+  lineageRoot?: string;
+  versionIndex?: number;
+  versionTotal?: number;
+  isLatest?: boolean;
   targetChars?: number;
   note?: string;
   editedBy?: "human" | "ai";
@@ -175,6 +199,11 @@ export function App() {
     return new URLSearchParams(window.location.search).get("accent") || "graphite";
   });
   const [docs, setDocs] = useState<DocSummary[]>([]);
+  const [suggestedLineages, setSuggestedLineages] = useState<SuggestedDocLineage[]>([]);
+  const [homeScope, setHomeScope] = useState<"drafts" | "templates" | "archived">("drafts");
+  const [collapseOld, setCollapseOld] = useState(true);
+  const [expandedVersionCard, setExpandedVersionCard] = useState<string | null>(null);
+  const [cleanupDismissed, setCleanupDismissed] = useState(false);
   const [view, setView] = useState<"home" | "editor">("home");
   const [homeQuery, setHomeQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string>("");
@@ -205,6 +234,8 @@ export function App() {
   const [newTitle, setNewTitle] = useState("");
   const [newFunding, setNewFunding] = useState("国家自然科学基金面上项目");
   const [newType, setNewType] = useState<"proposal" | "thesis" | "paper" | "report">("proposal");
+  const [newFromDoc, setNewFromDoc] = useState("");
+  const [newSupersedes, setNewSupersedes] = useState("");
   const [pickerItems, setPickerItems] = useState<PluginObjectSummary[]>([]);
   const [pickerQuery, setPickerQuery] = useState("");
   const [pickerLoading, setPickerLoading] = useState(false);
@@ -256,9 +287,10 @@ export function App() {
   }, [loaded?.docxBase64, docVersion]);
 
   const refreshList = useCallback(async () => {
-    const res = await bridge.invoke<{ items: DocSummary[] }>("writing.list");
+    const res = await bridge.invoke<{ items: DocSummary[]; suggestedLineages?: SuggestedDocLineage[] }>("writing.list");
     const items = res?.items || [];
     setDocs(items);
+    setSuggestedLineages(res?.suggestedLineages || []);
     return items;
   }, [bridge]);
 
@@ -682,9 +714,13 @@ export function App() {
         title: newTitle.trim(),
         docType: newType,
         fundingType: newType === "proposal" ? newFunding.trim() : undefined,
+        ...(newFromDoc ? { fromDoc: newFromDoc } : {}),
+        ...(newSupersedes ? { supersedes: newSupersedes } : {}),
       });
       setModal(null);
       setNewTitle("");
+      setNewFromDoc("");
+      setNewSupersedes("");
       await refreshList();
       const d = await loadDoc(cleanKey);
       void syncLinkedAssets(d, false);
@@ -983,17 +1019,67 @@ export function App() {
     [loadDoc, notify, syncLinkedAssets],
   );
 
+  const docByKey = useMemo(() => new Map(docs.map((d) => [d.key, d])), [docs]);
+  const draftDocs = useMemo(() => docs.filter((d) => !d.archived && d.role !== "template"), [docs]);
+  const templateDocs = useMemo(() => docs.filter((d) => !d.archived && d.role === "template"), [docs]);
+  const archivedDocs = useMemo(() => docs.filter((d) => !!d.archived), [docs]);
+  const hasDocLineages = useMemo(() => draftDocs.some((d) => (d.versionTotal ?? 1) > 1), [draftDocs]);
+  const hiddenOldDocCount = useMemo(() => draftDocs.filter((d) => d.isLatest === false).length, [draftDocs]);
+
   const filteredHomeDocs = useMemo(() => {
     const q = homeQuery.trim().toLowerCase();
-    if (!q) return docs;
-    return docs.filter(
+    const pool =
+      homeScope === "templates"
+        ? templateDocs
+        : homeScope === "archived"
+          ? archivedDocs
+          : collapseOld && !q
+            ? draftDocs.filter((d) => d.isLatest !== false)
+            : draftDocs;
+    if (!q) return pool;
+    return pool.filter(
       (d) =>
         d.title.toLowerCase().includes(q) ||
         d.key.toLowerCase().includes(q) ||
         (d.fundingType || "").toLowerCase().includes(q) ||
         (d.note || "").toLowerCase().includes(q),
     );
-  }, [docs, homeQuery]);
+  }, [homeScope, draftDocs, templateDocs, archivedDocs, collapseOld, homeQuery]);
+
+  const handleApplySuggestedLineages = async () => {
+    if (!suggestedLineages.length) return;
+    try {
+      const chains = suggestedLineages.map((c) => c.keys);
+      await bridge.invoke("writing.applyLineages", { chains });
+      await refreshList();
+      notify(`已整理 ${chains.length} 组文稿版本链，旧版已自动折叠`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), true);
+    }
+  };
+
+  const handleToggleArchive = async (docKey: string, archived: boolean) => {
+    try {
+      await bridge.invoke(archived ? "writing.unarchive" : "writing.archive", { key: docKey });
+      await refreshList();
+      if (loaded?.record.key === docKey) {
+        await loadDoc(docKey);
+      }
+      notify(archived ? "已恢复至在写文稿" : "已无损归档（不删文件）");
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e), true);
+    }
+  };
+
+  const openCreateFromTemplate = (tpl: DocSummary) => {
+    setNewKey(`${tpl.key.replace(/-template.*|-reference.*/i, "") || "proposal"}-draft-${Date.now().toString(36).slice(-4)}`);
+    setNewTitle(tpl.title.replace(/[（(].*模板.*[）)]/g, "").trim() + "（草稿）");
+    setNewType(tpl.docType);
+    if (tpl.fundingType) setNewFunding(tpl.fundingType);
+    setNewFromDoc(tpl.key);
+    setNewSupersedes("");
+    setModal("create");
+  };
 
   const filteredPickerItems = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
@@ -1030,13 +1116,46 @@ export function App() {
                 <PenLine size={16} />
                 写作台
               </span>
-              <span className="w-pill">{docs.length} 篇文稿</span>
+              {docs.length > 0 && (
+                <div className="w-scope-tabs" role="tablist" aria-label="文稿分类">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={homeScope === "drafts"}
+                    className={homeScope === "drafts" ? "is-active" : ""}
+                    onClick={() => setHomeScope("drafts")}
+                  >
+                    在写文稿
+                    <span>{collapseOld ? draftDocs.length - hiddenOldDocCount : draftDocs.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={homeScope === "templates"}
+                    className={homeScope === "templates" ? "is-active" : ""}
+                    onClick={() => setHomeScope("templates")}
+                  >
+                    参考模板
+                    <span>{templateDocs.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={homeScope === "archived"}
+                    className={homeScope === "archived" ? "is-active" : ""}
+                    onClick={() => setHomeScope("archived")}
+                  >
+                    已归档
+                    <span>{archivedDocs.length}</span>
+                  </button>
+                </div>
+              )}
               {docs.length > 0 && (
                 <div className="w-home-search">
                   <Search size={13} />
                   <input
                     type="search"
-                    placeholder="搜索文稿标题、申报类别或备注…"
+                    placeholder="搜索标题、申报类别或备注…"
                     value={homeQuery}
                     onChange={(e) => setHomeQuery(e.target.value)}
                   />
@@ -1044,6 +1163,21 @@ export function App() {
               )}
             </div>
             <div className="w-topbar-right">
+              {homeScope === "drafts" && hasDocLineages && (
+                <button
+                  type="button"
+                  className={`w-btn ${collapseOld ? "is-toggle-on" : ""}`}
+                  title={
+                    collapseOld
+                      ? `已折叠 ${hiddenOldDocCount} 份历史旧版，仅展示最新主稿（点击展开全部版本）`
+                      : "当前展开全部历史版本（点击折叠旧版）"
+                  }
+                  onClick={() => setCollapseOld((v) => !v)}
+                >
+                  <History size={13} />
+                  {collapseOld ? `仅最新代 (-${hiddenOldDocCount})` : "全部版本"}
+                </button>
+              )}
               <button
                 type="button"
                 className="w-btn"
@@ -1060,13 +1194,48 @@ export function App() {
               <button type="button" className="w-btn" onClick={() => importInputRef.current?.click()}>
                 <Upload size={13} />导入模板
               </button>
-              <button type="button" className="w-btn w-btn-primary" onClick={() => setModal("create")}>
+              <button
+                type="button"
+                className="w-btn w-btn-primary"
+                onClick={() => {
+                  setNewFromDoc("");
+                  setNewSupersedes("");
+                  setModal("create");
+                }}
+              >
                 <FilePlus2 size={13} />新建本子
               </button>
             </div>
           </header>
 
           <main className="w-home-body">
+            {homeScope === "drafts" && suggestedLineages.length > 0 && !cleanupDismissed && (
+              <div className="w-cleanup-banner" role="region" aria-label="多版本文稿整理建议">
+                <Sparkles size={15} />
+                <div className="w-cleanup-text">
+                  <strong>
+                    发现 {suggestedLineages.length} 组多版本同源文稿（共{" "}
+                    {suggestedLineages.reduce((acc, c) => acc + c.keys.length - 1, 0)} 份历史旧版）
+                  </strong>
+                  <span>
+                    串联版本演进链后，主页自动折叠为单张主卡（随时切换旧版），且绘图台将精准识别最新稿「当前在用」配图
+                  </span>
+                </div>
+                <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={() => void handleApplySuggestedLineages()}>
+                  一键整理版本链
+                </button>
+                <button
+                  type="button"
+                  className="w-btn w-btn-icon"
+                  title="暂时隐藏"
+                  aria-label="暂时隐藏"
+                  onClick={() => setCleanupDismissed(true)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
             {docs.length === 0 ? (
               <div className="w-empty" style={{ marginTop: "8vh" }}>
                 <div className="w-empty-badge">
@@ -1087,100 +1256,199 @@ export function App() {
               </div>
             ) : filteredHomeDocs.length === 0 ? (
               <div className="w-empty" style={{ marginTop: "8vh" }}>
-                <h2>未找到匹配的文稿</h2>
-                <p>换个关键词试试，或清空搜索查看全部 {docs.length} 篇文稿。</p>
-                <button type="button" className="w-btn" onClick={() => setHomeQuery("")}>
-                  清空搜索
-                </button>
+                <h2>
+                  {homeScope === "templates"
+                    ? "暂无只读参考模板"
+                    : homeScope === "archived"
+                      ? "暂无已归档文稿"
+                      : "未找到匹配的文稿"}
+                </h2>
+                <p>
+                  {homeQuery
+                    ? "换个关键词试试，或清空搜索。"
+                    : homeScope === "templates"
+                      ? "导入官方空白 .docx 模板并锁定后将集中存放在这里。"
+                      : homeScope === "archived"
+                        ? "归档后的旧草稿会收纳在这里，不删文件、随时可恢复。"
+                        : "点击右上角「新建本子」开始写作。"}
+                </p>
+                {homeQuery && (
+                  <button type="button" className="w-btn" onClick={() => setHomeQuery("")}>
+                    清空搜索
+                  </button>
+                )}
               </div>
             ) : (
               <div className="w-home-grid">
-                {filteredHomeDocs.map((doc) => (
-                  <article
-                    key={doc.key}
-                    className="w-home-card"
-                    onClick={() => void handleOpenDoc(doc.key)}
-                  >
-                    <div className="w-home-card-top">
-                      <div className="w-home-card-badges">
-                        <span className="w-pill is-accent">{DOC_TYPE_LABELS[doc.docType] || doc.docType}</span>
-                        {doc.hasPdf && <span className="w-pill is-ok">已导出 PDF</span>}
-                        {doc.editedBy === "ai" && <span className="w-pill">AI 最近更新</span>}
+                {filteredHomeDocs.map((doc) => {
+                  const lineageKeys = doc.lineage && doc.lineage.length > 1 ? doc.lineage : [];
+                  const verExpanded = expandedVersionCard === doc.key;
+                  const isTpl = doc.role === "template";
+                  return (
+                    <article
+                      key={doc.key}
+                      className={`w-home-card${isTpl ? " is-template" : ""}${doc.archived ? " is-archived" : ""}`}
+                      onClick={() => void handleOpenDoc(doc.key)}
+                    >
+                      <div className="w-home-card-top">
+                        <div className="w-home-card-badges">
+                          {isTpl ? (
+                            <span className="w-pill is-warn">
+                              <Lock size={11} />只读参考模板
+                            </span>
+                          ) : (
+                            <span className="w-pill is-accent">{DOC_TYPE_LABELS[doc.docType] || doc.docType}</span>
+                          )}
+                          {lineageKeys.length > 1 && (
+                            <button
+                              type="button"
+                              className={`w-pill w-ver-pill${verExpanded ? " is-open" : ""}`}
+                              title="点击展开或收起全部历史版本"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedVersionCard(verExpanded ? null : doc.key);
+                              }}
+                            >
+                              <History size={11} />
+                              v{doc.versionIndex ?? lineageKeys.length} · 共 {lineageKeys.length} 版
+                              {verExpanded ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+                            </button>
+                          )}
+                          {doc.hasPdf && <span className="w-pill is-ok">PDF</span>}
+                          {doc.editedBy === "ai" && !isTpl && <span className="w-pill">AI 更新</span>}
+                        </div>
+                        <span className="w-home-card-time">{formatShortTime(doc.updatedAt)}</span>
                       </div>
-                      <span className="w-home-card-time">{formatShortTime(doc.updatedAt)}</span>
-                    </div>
-                    <h3 className="w-home-card-title" title={doc.title}>
-                      {doc.title}
-                    </h3>
-                    {doc.fundingType && (
-                      <div className="w-home-card-sub" title={doc.fundingType}>
-                        {doc.fundingType}
+                      <h3 className="w-home-card-title" title={doc.title}>
+                        {doc.title}
+                      </h3>
+                      {doc.fundingType && (
+                        <div className="w-home-card-sub" title={doc.fundingType}>
+                          {doc.fundingType}
+                        </div>
+                      )}
+                      {doc.note && (
+                        <div className="w-home-card-note" title={doc.note}>
+                          {doc.note}
+                        </div>
+                      )}
+                      <div className="w-home-card-metrics">
+                        {doc.stats?.totalChars ? <span>{doc.stats.totalChars.toLocaleString()} 字</span> : null}
+                        {doc.docxBytes ? <span>{formatBytesShort(doc.docxBytes)}</span> : null}
+                        <span>关联资产 {doc.assetLinkCount} 项</span>
+                        {doc.stats?.figureCount ? <span>配图 {doc.stats.figureCount} 幅</span> : null}
                       </div>
-                    )}
-                    {doc.note && (
-                      <div className="w-home-card-note" title={doc.note}>
-                        {doc.note}
-                      </div>
-                    )}
-                    <div className="w-home-card-metrics">
-                      {doc.stats?.totalChars ? <span>{doc.stats.totalChars.toLocaleString()} 字</span> : null}
-                      {doc.docxBytes ? <span>{formatBytesShort(doc.docxBytes)}</span> : null}
-                      <span>关联资产 {doc.assetLinkCount} 项</span>
-                      {doc.stats?.figureCount ? <span>配图 {doc.stats.figureCount} 幅</span> : null}
-                    </div>
-                    <div className="w-home-card-foot" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        className="w-btn w-btn-primary w-btn-sm"
-                        onClick={() => void handleOpenDoc(doc.key)}
-                      >
-                        <PenLine size={12} />打开编辑
-                      </button>
-                      <div className="w-home-card-foot-right">
-                        {bridge.mode === "embedded" && doc.docxPath && (
+
+                      {verExpanded && lineageKeys.length > 1 && (
+                        <div className="w-card-versions" onClick={(e) => e.stopPropagation()}>
+                          {[...lineageKeys].reverse().map((vk) => {
+                            const item = docByKey.get(vk);
+                            const vNum = lineageKeys.indexOf(vk) + 1;
+                            const isSelf = vk === doc.key;
+                            return (
+                              <button
+                                key={vk}
+                                type="button"
+                                className={`w-card-ver-row${isSelf ? " is-current" : ""}`}
+                                onClick={() => void handleOpenDoc(vk)}
+                              >
+                                <span className="w-card-ver-tag">v{vNum}</span>
+                                <span className="w-card-ver-title" title={item?.title || vk}>
+                                  {item?.title || vk}
+                                </span>
+                                <span className="w-card-ver-time">
+                                  {item ? formatShortTime(item.updatedAt) : ""}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="w-home-card-foot" onClick={(e) => e.stopPropagation()}>
+                        {isTpl ? (
                           <button
                             type="button"
-                            className="w-btn w-btn-sm"
-                            title="打开主稿 .docx（本机 Microsoft Word / WPS）"
-                            onClick={() => void bridge.openInOs(doc.docxPath!)}
+                            className="w-btn w-btn-primary w-btn-sm"
+                            onClick={() => openCreateFromTemplate(doc)}
                           >
-                            <ExternalLink size={12} />主稿 .docx
+                            <Copy size={12} />基于模板新建
                           </button>
-                        )}
-                        {bridge.mode === "embedded" && doc.cleanDocxPath && (
+                        ) : (
                           <button
                             type="button"
-                            className="w-btn w-btn-sm"
-                            title="打开去修订干净投稿版 exports/clean.docx"
-                            onClick={() => void bridge.openInOs(doc.cleanDocxPath!)}
+                            className="w-btn w-btn-primary w-btn-sm"
+                            onClick={() => void handleOpenDoc(doc.key)}
                           >
-                            <FileText size={12} />clean.docx
+                            <PenLine size={12} />打开编辑
                           </button>
                         )}
-                        {bridge.mode === "embedded" && doc.pdfPath && (
-                          <button
-                            type="button"
-                            className="w-btn w-btn-sm"
-                            title={`打开投稿级 PDF${doc.pdfPageCount ? `（共 ${doc.pdfPageCount} 页）` : ""}`}
-                            onClick={() => void bridge.openInOs(doc.pdfPath!)}
-                          >
-                            <FileText size={12} />PDF{doc.pdfPageCount ? `·${doc.pdfPageCount}p` : ""}
-                          </button>
-                        )}
-                        {bridge.host?.openFile && doc.readmeExists && (
-                          <button
-                            type="button"
-                            className="w-btn w-btn-sm"
-                            title="打开文稿产物档案 README.md"
-                            onClick={() => void bridge.host!.openFile(doc.readmePath)}
-                          >
-                            <FolderOpen size={12} />档案
-                          </button>
-                        )}
+                        <div className="w-home-card-foot-right">
+                          {isTpl && (
+                            <button
+                              type="button"
+                              className="w-btn w-btn-sm"
+                              title="只读查看模板内容"
+                              onClick={() => void handleOpenDoc(doc.key)}
+                            >
+                              <BookOpen size={12} />查看
+                            </button>
+                          )}
+                          {bridge.mode === "embedded" && doc.docxPath && (
+                            <button
+                              type="button"
+                              className="w-btn w-btn-sm"
+                              title="用本机 Microsoft Word / WPS 打开主稿 .docx"
+                              onClick={() => void bridge.openInOs(doc.docxPath!)}
+                            >
+                              <ExternalLink size={12} />Word
+                            </button>
+                          )}
+                          {bridge.mode === "embedded" && doc.cleanDocxPath && (
+                            <button
+                              type="button"
+                              className="w-btn w-btn-sm"
+                              title="打开去修订干净投稿版 exports/clean.docx"
+                              onClick={() => void bridge.openInOs(doc.cleanDocxPath!)}
+                            >
+                              <FileText size={12} />clean
+                            </button>
+                          )}
+                          {bridge.mode === "embedded" && doc.pdfPath && (
+                            <button
+                              type="button"
+                              className="w-btn w-btn-sm"
+                              title={`打开投稿级 PDF${doc.pdfPageCount ? `（共 ${doc.pdfPageCount} 页）` : ""}`}
+                              onClick={() => void bridge.openInOs(doc.pdfPath!)}
+                            >
+                              <FileText size={12} />PDF{doc.pdfPageCount ? `·${doc.pdfPageCount}p` : ""}
+                            </button>
+                          )}
+                          {bridge.host?.openFile && doc.readmeExists && (
+                            <button
+                              type="button"
+                              className="w-btn w-btn-sm"
+                              title="打开文稿产物档案 README.md"
+                              onClick={() => void bridge.host!.openFile(doc.readmePath)}
+                            >
+                              <FolderOpen size={12} />档案
+                            </button>
+                          )}
+                          {!isTpl && (
+                            <button
+                              type="button"
+                              className="w-btn w-btn-sm"
+                              title={doc.archived ? "恢复至在写文稿" : "无损归档移出在写列表"}
+                              onClick={() => void handleToggleArchive(doc.key, Boolean(doc.archived))}
+                            >
+                              {doc.archived ? <ArchiveRestore size={12} /> : <Archive size={12} />}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </article>
-                ))}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </main>
@@ -1600,14 +1868,54 @@ export function App() {
 
               {railTab === "dossier" && (
                 <>
+                  {(() => {
+                    const summary = docByKey.get(loaded.record.key);
+                    const lin = summary?.lineage ?? [loaded.record.key];
+                    if (lin.length <= 1) return null;
+                    return (
+                      <div className="w-card">
+                        <div className="w-card-head">
+                          <span className="w-card-title">
+                            <History size={13} />
+                            <span>版本演进链</span>
+                          </span>
+                          <span className="w-pill is-accent">
+                            v{summary?.versionIndex ?? 1} / {lin.length}
+                          </span>
+                        </div>
+                        <div className="w-card-versions">
+                          {[...lin].reverse().map((vk) => {
+                            const item = docByKey.get(vk);
+                            const vNum = lin.indexOf(vk) + 1;
+                            const isSelf = vk === loaded.record.key;
+                            return (
+                              <button
+                                key={vk}
+                                type="button"
+                                className={`w-card-ver-row${isSelf ? " is-current" : ""}`}
+                                disabled={isSelf}
+                                onClick={() => void handleOpenDoc(vk)}
+                              >
+                                <span className="w-card-ver-tag">v{vNum}</span>
+                                <span className="w-card-ver-title" title={item?.title || vk}>
+                                  {item?.title || vk}
+                                </span>
+                                {isSelf && <span className="w-pill is-accent">当前</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   <div className="w-card">
                     <div className="w-card-head">
                       <span>产物 Run 档案袋</span>
                       <span className="w-pill is-ok">{loaded.readmeExists ? "已建档" : "待建档"}</span>
                     </div>
                     <div className="w-card-meta">{loaded.workspaceDir}/</div>
-                    {bridge.host?.openFile && (
-                      <div className="w-card-actions">
+                    <div className="w-card-actions">
+                      {bridge.host?.openFile && (
                         <button
                           type="button"
                           className="w-btn"
@@ -1615,8 +1923,30 @@ export function App() {
                         >
                           <FolderOpen size={12} />编辑 README.md
                         </button>
-                      </div>
-                    )}
+                      )}
+                      {loaded.record.role !== "template" && (
+                        <button
+                          type="button"
+                          className="w-btn"
+                          onClick={() =>
+                            void handleToggleArchive(
+                              loaded.record.key,
+                              Boolean(docByKey.get(loaded.record.key)?.archived),
+                            )
+                          }
+                        >
+                          {docByKey.get(loaded.record.key)?.archived ? (
+                            <>
+                              <ArchiveRestore size={12} />恢复至在写
+                            </>
+                          ) : (
+                            <>
+                              <Archive size={12} />归档此稿
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="w-card">
                     <div className="w-card-head">
@@ -1779,6 +2109,32 @@ export function App() {
               <label className="w-field">
                 申报类别
                 <input value={newFunding} onChange={(e) => setNewFunding(e.target.value)} />
+              </label>
+            )}
+            {templateDocs.length > 0 && (
+              <label className="w-field">
+                基于参考模板派生（可选）
+                <select value={newFromDoc} onChange={(e) => setNewFromDoc(e.target.value)}>
+                  <option value="">空白起步</option>
+                  {templateDocs.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.title} ({t.key})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {draftDocs.length > 0 && (
+              <label className="w-field">
+                升级自旧版文稿（可选，自动纳入版本演进链）
+                <select value={newSupersedes} onChange={(e) => setNewSupersedes(e.target.value)}>
+                  <option value="">独立新文稿</option>
+                  {draftDocs.map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.title} ({d.key})
+                    </option>
+                  ))}
+                </select>
               </label>
             )}
             <div className="w-card-actions" style={{ justifyContent: "flex-end" }}>

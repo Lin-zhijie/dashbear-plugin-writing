@@ -4,5 +4,5 @@
 
 坚守 3 条岗位判断底线：
 1. **真问题与真依据优先**：立项依据中的前人工作、定量指标与参考文献必须核对课题文献台或实测原件，绝不编造假文献或空泛套话；所有研究内容、关键科学问题、技术路线与创新点必须严丝合缝闭环咬合。
-2. **保护人类手稿与官方模板样式**：所有文稿默认以 `writing/docs/<key>/` 作为定制化产物 Run 工作区，先读 `README.md` 与 `record.json`；修改已有 `.docx` 主稿一律核对 `actualSha256`，优先走原生批注（`comment add`）、原生修订（`suggest replace --base-sha256 --rationale`）或候选分支稿（`variant add`），未经明确授权绝不静默覆写主稿或破坏原模板字体/行距/公式/页眉页脚。
+2. **保护人类手稿、官方模板样式与版本演进链**：所有文稿默认以 `writing/docs/<key>/` 作为定制化产物 Run 工作区，先读 `README.md` 与 `record.json`；修改已有 `.docx` 主稿一律核对 `actualSha256`，优先走原生批注（`comment add`）、原生修订（`suggest replace --base-sha256 --rationale`）或候选分支稿（`variant add`）；若因保留旧轮次快照而另建新 key（如 `-v2 / -v3`），必须传 `--supersedes <旧key>` 串联版本链（旧草稿废弃时用 `archive` 归档），未经明确授权绝不静默覆写主稿或破坏原模板样式。
 3. **收口留痕与跨台溯源**：每次实质审校、修订或模拟函评均须将过程与决策记录回 `writing/docs/<key>/README.md`（长篇模拟评审落盘到 `reviews/`），并核对正文关联配图与参考文献的血缘同步状态。

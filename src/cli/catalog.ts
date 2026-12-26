@@ -22,6 +22,7 @@ export const catalog: CliCatalog = {
         { name: "--funding-profile", type: "string", required: false, description: "体检赛道：nsfc | most-key-rd | provincial | thesis | general" },
         { name: "--file", type: "string", required: false, description: "可选：导入已有官方空白 .docx/.doc 模板路径" },
         { name: "--from-doc", type: "string", required: false, description: "可选：从写作台内已有只读官方模板 key 派生新草稿" },
+        { name: "--supersedes", type: "string", required: false, description: "可选：声明本稿是哪篇旧版文稿的升级替代版（首页自动折叠旧版）" },
         { name: "--role", type: "string", required: false, description: "draft | template（设为 template 时自动只读锁定）" },
         { name: "--read-only", type: "boolean", required: false, description: "是否锁定为只读官方模板" },
       ],
@@ -158,6 +159,20 @@ export const catalog: CliCatalog = {
       description: "恢复文稿可写状态",
       flags: [{ name: "--key", type: "string", required: true, description: "文稿标识" }],
       examples: ["dashbear-writing unlock --key tpl-2026"],
+    },
+    {
+      command: "archive",
+      title: "归档文稿移出在写列表",
+      description: "无损归档旧文稿（不删文件、不断引用），随时可恢复",
+      flags: [{ name: "--key", type: "string", required: true, description: "文稿标识" }],
+      examples: ["dashbear-writing archive --key proposal-v1"],
+    },
+    {
+      command: "unarchive",
+      title: "取消归档恢复文稿",
+      description: "将已归档文稿恢复至在写列表",
+      flags: [{ name: "--key", type: "string", required: true, description: "文稿标识" }],
+      examples: ["dashbear-writing unarchive --key proposal-v1"],
     },
     {
       command: "check",

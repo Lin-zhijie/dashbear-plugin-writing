@@ -29,6 +29,11 @@ import {
   type DocType,
 } from "../core/ooxml.js";
 import { exportDocxToPdf, convertDocToDocx } from "./export.js";
+import {
+  assertNoDocLineageCycle,
+  computeDocLineageGraph,
+  detectSuggestedDocLineages,
+} from "../core/lineage.js";
 import { diffTemplateDocx, inspectTemplateDocx } from "../core/template-analyzer.js";
 import { assembleTemplateFaithfulDocx, assemblySpecSchema } from "../core/assembler.js";
 import { runCheckV2 } from "../core/check-v2.js";
@@ -74,6 +79,9 @@ const recordSchema = z
     role: z.enum(["draft", "template"]).default("draft"),
     readOnly: z.boolean().default(false),
     sourceTemplateKey: z.string().optional(),
+    supersedes: z.string().optional(),
+    archived: z.boolean().optional(),
+    archivedAt: z.string().optional(),
     targetChars: z.number().int().positive().optional(),
     note: z.string().default(""),
     editedBy: z.enum(["human", "ai"]).default("human"),
@@ -423,6 +431,9 @@ export async function writingLibrary(
         role: s.record.role ?? "draft",
         readOnly: Boolean(s.record.readOnly),
         sourceTemplateKey: s.record.sourceTemplateKey,
+        supersedes: s.record.supersedes,
+        archived: Boolean(s.record.archived),
+        archivedAt: s.record.archivedAt,
         targetChars: s.record.targetChars,
         note: s.record.note,
         editedBy: s.record.editedBy,
@@ -445,7 +456,20 @@ export async function writingLibrary(
       });
     }
     items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return { items };
+    const lineageMap = computeDocLineageGraph(items);
+    const enriched = items.map((it) => ({
+      ...it,
+      ...(lineageMap.get(it.key) ?? {
+        supersededBy: [],
+        lineage: [it.key],
+        lineageRoot: it.key,
+        versionIndex: 1,
+        versionTotal: 1,
+        isLatest: true,
+      }),
+    }));
+    const suggestedLineages = detectSuggestedDocLineages(items);
+    return { items: enriched, suggestedLineages };
   }
 
   if (action === "overview.summary") {
@@ -575,12 +599,34 @@ export async function writingLibrary(
     const targetKind = typeof input.targetKind === "string" ? input.targetKind.trim() : "";
     const targetKey = typeof input.targetKey === "string" ? input.targetKey.trim() : "";
     const keys = await listAllKeys(workspaceRoot);
+    const loadedStates: Array<Awaited<ReturnType<typeof docState>>> = [];
+    for (const k of keys) {
+      try {
+        const s = await docState(workspaceRoot, k);
+        if (s.record) loadedStates.push(s);
+      } catch {}
+    }
+    const lineageMap = computeDocLineageGraph(
+      loadedStates.map((s) => ({
+        key: s.key,
+        title: s.record!.title,
+        updatedAt: s.record!.updatedAt,
+        supersedes: s.record!.supersedes,
+        archived: Boolean(s.record!.archived),
+        role: s.record!.role ?? "draft",
+      })),
+    );
     const items: Array<{
       sourcePluginId: string;
       sourceKind: string;
       sourceKey: string;
       sourceTitle: string;
       sourceUri: string;
+      sourceIsLatest: boolean;
+      sourceArchived: boolean;
+      sourceLineageRoot: string;
+      sourceVersionIndex: number;
+      sourceVersionTotal: number;
       targetPluginId: string;
       targetKind: string;
       targetKey: string;
@@ -589,31 +635,37 @@ export async function writingLibrary(
       label?: string;
       updatedAt?: string;
     }> = [];
-    for (const k of keys) {
-      try {
-        const s = await docState(workspaceRoot, k);
-        if (!s.record || !Array.isArray(s.record.assetLinks)) continue;
-        const sourceUri = `dashbear://plugin/writing/document/${encodeURIComponent(s.key)}`;
-        for (const link of s.record.assetLinks) {
-          if (targetPluginId && link.pluginId !== targetPluginId) continue;
-          if (targetKind && link.kind !== targetKind) continue;
-          if (targetKey && link.key !== targetKey) continue;
-          items.push({
-            sourcePluginId: "writing",
-            sourceKind: "document",
-            sourceKey: s.key,
-            sourceTitle: s.record.title,
-            sourceUri,
-            targetPluginId: link.pluginId,
-            targetKind: link.kind,
-            targetKey: link.key,
-            targetUri: link.uri,
-            role: link.role,
-            ...(link.label ? { label: link.label } : {}),
-            updatedAt: link.syncedAt || s.record.updatedAt,
-          });
-        }
-      } catch {}
+    for (const s of loadedStates) {
+      if (!s.record || !Array.isArray(s.record.assetLinks)) continue;
+      const lin = lineageMap.get(s.key);
+      const isTemplate = s.record.role === "template";
+      const sourceArchived = Boolean(s.record.archived) || isTemplate;
+      const sourceIsLatest = !sourceArchived && (lin?.isLatest ?? true);
+      const sourceUri = `dashbear://plugin/writing/document/${encodeURIComponent(s.key)}`;
+      for (const link of s.record.assetLinks) {
+        if (targetPluginId && link.pluginId !== targetPluginId) continue;
+        if (targetKind && link.kind !== targetKind) continue;
+        if (targetKey && link.key !== targetKey) continue;
+        items.push({
+          sourcePluginId: "writing",
+          sourceKind: "document",
+          sourceKey: s.key,
+          sourceTitle: s.record.title,
+          sourceUri,
+          sourceIsLatest,
+          sourceArchived,
+          sourceLineageRoot: lin?.lineageRoot ?? s.key,
+          sourceVersionIndex: lin?.versionIndex ?? 1,
+          sourceVersionTotal: lin?.versionTotal ?? 1,
+          targetPluginId: link.pluginId,
+          targetKind: link.kind,
+          targetKey: link.key,
+          targetUri: link.uri,
+          role: link.role,
+          ...(link.label ? { label: link.label } : {}),
+          updatedAt: link.syncedAt || s.record.updatedAt,
+        });
+      }
     }
     return { items };
   }
@@ -720,11 +772,26 @@ export async function writingLibrary(
         typeof input.fromDoc === "string" && input.fromDoc.trim()
           ? segment(input.fromDoc.trim())
           : undefined;
+      const supersedesKey =
+        typeof input.supersedes === "string" && input.supersedes.trim()
+          ? segment(input.supersedes.trim())
+          : undefined;
       const targetChars = typeof input.targetChars === "number" && input.targetChars > 0 ? Math.floor(input.targetChars) : undefined;
       const note = typeof input.note === "string" ? input.note.trim() : "";
 
       const s = await docState(workspaceRoot, key);
       if (s.record) throw Error("文稿已存在：" + key);
+      if (supersedesKey) {
+        const parent = await docState(workspaceRoot, supersedesKey);
+        if (!parent.record) throw Error("前置版本文稿不存在：" + supersedesKey);
+        const allKeys = await listAllKeys(workspaceRoot);
+        const map = new Map<string, string | undefined>();
+        for (const k of allKeys) {
+          const st = await docState(workspaceRoot, k).catch(() => null);
+          if (st?.record) map.set(st.key, st.record.supersedes);
+        }
+        assertNoDocLineageCycle(key, supersedesKey, map);
+      }
 
       let docxBytes: Buffer;
       let inheritedFunding = fundingType;
@@ -753,6 +820,7 @@ export async function writingLibrary(
         role: fromDocKey ? "draft" : role,
         readOnly: fromDocKey ? false : readOnly,
         ...(fromDocKey ? { sourceTemplateKey: fromDocKey } : {}),
+        ...(supersedesKey ? { supersedes: supersedesKey } : {}),
         ...(targetChars ? { targetChars } : {}),
         note,
         editedBy: "human",
@@ -783,6 +851,87 @@ export async function writingLibrary(
         readmePath: `${s.relativeDir}/README.md`,
         contentSha256: rec.contentSha256,
       };
+    }
+
+    if (action === "archive" || action === "unarchive") {
+      const key = String(input.key || "");
+      const s = await docState(workspaceRoot, key);
+      if (!s.record || !s.rawRecord) throw Error("未找到文稿：" + key);
+      const now = new Date().toISOString();
+      const { archived: _a, archivedAt: _at, ...rest } = s.record;
+      const updated: WritingRecord =
+        action === "archive"
+          ? { ...rest, archived: true, archivedAt: now, updatedAt: now }
+          : { ...rest, updatedAt: now };
+      await atomic(s.recordFile, json(updated), s.rawRecord);
+      await appendReadmeEntry(
+        s.baseDir,
+        updated,
+        action === "archive" ? "归档移出写作台在写列表（保留全部文件）" : "从归档恢复至在写列表",
+      );
+      return { key: s.key, archived: action === "archive" };
+    }
+
+    if (action === "setLineage") {
+      const key = segment(String(input.key || ""));
+      const rawSup = typeof input.supersedes === "string" ? input.supersedes.trim() : "";
+      const s = await docState(workspaceRoot, key);
+      if (!s.record || !s.rawRecord) throw Error("未找到文稿：" + key);
+      const allKeys = await listAllKeys(workspaceRoot);
+      const map = new Map<string, string | undefined>();
+      for (const k of allKeys) {
+        const st = await docState(workspaceRoot, k).catch(() => null);
+        if (st?.record) map.set(st.key, st.record.supersedes);
+      }
+      let nextSup: string | undefined;
+      if (rawSup) {
+        const supKey = segment(rawSup);
+        if (!map.has(supKey)) throw Error("前置版本文稿不存在：" + supKey);
+        assertNoDocLineageCycle(key, supKey, map);
+        nextSup = supKey;
+      }
+      const now = new Date().toISOString();
+      const { supersedes: _old, ...rest } = s.record;
+      const updated: WritingRecord = {
+        ...rest,
+        ...(nextSup ? { supersedes: nextSup } : {}),
+        updatedAt: now,
+      };
+      await atomic(s.recordFile, json(updated), s.rawRecord);
+      return { key: s.key, supersedes: nextSup ?? null };
+    }
+
+    if (action === "applyLineages") {
+      const chains = Array.isArray(input.chains) ? (input.chains as unknown[]) : [];
+      const allKeys = await listAllKeys(workspaceRoot);
+      const map = new Map<string, string | undefined>();
+      for (const k of allKeys) {
+        const st = await docState(workspaceRoot, k).catch(() => null);
+        if (st?.record) map.set(st.key, st.record.supersedes);
+      }
+      const now = new Date().toISOString();
+      const updatedKeys: string[] = [];
+      for (const rawChain of chains) {
+        if (!Array.isArray(rawChain) || rawChain.length < 2) continue;
+        const safeChain = rawChain.map((k) => segment(String(k)));
+        for (let i = 1; i < safeChain.length; i++) {
+          const childKey = safeChain[i]!;
+          const parentKey = safeChain[i - 1]!;
+          if (!map.has(childKey) || !map.has(parentKey)) continue;
+          assertNoDocLineageCycle(childKey, parentKey, map);
+          const s = await docState(workspaceRoot, childKey);
+          if (!s.record || !s.rawRecord || s.record.supersedes === parentKey) continue;
+          const updated: WritingRecord = {
+            ...s.record,
+            supersedes: parentKey,
+            updatedAt: now,
+          };
+          await atomic(s.recordFile, json(updated), s.rawRecord);
+          map.set(childKey, parentKey);
+          updatedKeys.push(childKey);
+        }
+      }
+      return { updatedKeys, count: updatedKeys.length };
     }
 
     if (action === "lock" || action === "unlock") {

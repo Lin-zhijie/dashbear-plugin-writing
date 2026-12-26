@@ -11,7 +11,7 @@ import { catalog } from "../cli/catalog.js";
 const method = [
   "写作台通过 1 个引导 MCP 工具 writing_get_guidance 暴露申请书写作原则与专题，全部文稿结构切片、原生批注、原生修订（Track Changes）、候选分支稿、跨插件活态血缘同步、体检与 PDF 导出均走 dashbear-writing CLI（首次使用先运行 cli.help 核对配套命令入口与参数）。",
   "产物工作区原则（双轴产物 Run）：每份申请书或长文稿拥有独立自包含工作区 writing/docs/<key>/——动手前必先读 README.md 与 record.json，申报指南/往年函评放 sources/，体检报告与模拟函评放 reviews/，候选与备份放 variants/，投稿件放 exports/；收口前把改动与审校理由写回 README.md，单稿审改无需另开通用 Run。",
-  "安全改稿与原模板保真合稿梯度：先用 template inspect 解析官方模板基因（纯黑白/零底纹/行距/分节符/固定行高/提示语），官方空白模板用 --role template 只读锁定，再用 create --from-doc <模板key> 派生草稿；多章节长文稿合稿直接走 dashbear-writing assemble --key <k> --spec assembly.json（原生克隆模板样式、修固定行高、清提示语并自动挂载 [FIGURE:<key>] 绘图台活态血缘，严禁绕开写作台手写一次性脚本）；局部审校走 L1 批注（comment add）、L2 原生修订（suggest replace / revision accept|reject）、L3 候选分支（variant add）。",
+  "安全改稿与版本演进链：先用 template inspect 解析官方模板基因，官方空白模板用 --role template 只读锁定，再用 create --from-doc <模板key> 派生草稿；同一份文稿做大轮次改版而保留旧快照时，新建 key 必传 --supersedes <旧key> 串联版本演进链（首页自动折叠旧代、绘图台精准识别最新稿在用配图），废弃探索稿用 archive 无损归档；多章节长文稿合稿直接走 dashbear-writing assemble --key <k> --spec assembly.json；局部审校走 L1 批注（comment add）、L2 原生修订（suggest replace / revision accept|reject）、L3 候选分支（variant add）。",
   "分赛道体检与投稿闭环：用 check --funding-profile <nsfc|most-key-rd|thesis|general> 执行章节结构、OOXML 纯黑白/底纹/内部痕迹与课题事实账本（.dashbear/facts.json）体检；投稿前 export clean + export pdf 并运行 audit-pagination 检查孤图注、孤表题与孤尾页。",
   "跨插件活态血缘：关联绘图台图示与文献台真实论文均记录在 record.json 的 assetLinks[] 中；审稿时顺着 workspaceDir 核对源图 README.md 与论文 report-ai.md，杜绝图文脱节与编造引文。",
 ].join("\n\n");

@@ -100,6 +100,7 @@ async function main() {
     fundingType: flags.funding,
     fundingProfile: flags["funding-profile"],
     fromDoc: flags["from-doc"],
+    supersedes: flags.supersedes,
     role: flags.role,
     readOnly: flags["read-only"] === true,
     targetChars: typeof flags["target-chars"] === "string" ? Number(flags["target-chars"]) : undefined,

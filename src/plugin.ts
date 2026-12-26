@@ -129,6 +129,14 @@ export function createDashBearPlugin(
           return writingLibrary(scope.workspaceRoot, "export pdf", data);
         case "writing.sync":
           return writingLibrary(scope.workspaceRoot, "sync", data);
+        case "writing.archive":
+          return writingLibrary(scope.workspaceRoot, "archive", data);
+        case "writing.unarchive":
+          return writingLibrary(scope.workspaceRoot, "unarchive", data);
+        case "writing.setLineage":
+          return writingLibrary(scope.workspaceRoot, "setLineage", data);
+        case "writing.applyLineages":
+          return writingLibrary(scope.workspaceRoot, "applyLineages", data);
         default:
           throw Error("未知写作台桥接动作：" + action);
       }
