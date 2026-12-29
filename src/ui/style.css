@@ -55,6 +55,15 @@ body,
   min-width: 0;
 }
 
+.w-editor-bar {
+  overflow-x: auto;
+}
+
+.w-editor-bar > div {
+  flex: none;
+  white-space: nowrap;
+}
+
 .w-doc-select {
   height: 30px;
   max-width: 240px;
@@ -175,6 +184,7 @@ body,
 }
 
 .w-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -182,15 +192,23 @@ body,
   background: var(--bg);
 }
 
-/* 左侧文档结构 / 活态资产 / 审校 / 档案栏 */
+/* 右侧文档结构 / 活态资产 / 审校 / 档案栏 */
 .w-rail {
   width: 280px;
   flex: none;
   display: flex;
   flex-direction: column;
   background: var(--card-2);
-  border-right: 1px solid var(--line-2);
+  border-left: 1px solid var(--line-2);
   min-height: 0;
+}
+
+.w-rail.is-overlay {
+  position: absolute;
+  inset: 0 0 0 auto;
+  max-width: 90%;
+  z-index: 35;
+  box-shadow: -4px 0 18px rgb(0 0 0 / 12%);
 }
 
 /* 与 DashBear 一致的 Magpie 风格分段切换器 */
@@ -330,6 +348,7 @@ body,
 
 /* 中央画布区：柔和中性底面，与宿主纯白顶栏和右栏自然融合 */
 .w-canvas-wrap {
+  isolation: isolate;
   flex: 1;
   min-width: 0;
   min-height: 0;

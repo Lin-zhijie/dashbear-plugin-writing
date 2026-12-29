@@ -22,7 +22,7 @@ import {
   Lock,
   MessageSquare,
   Minus,
-  PanelLeft,
+  PanelRight,
   PenLine,
   Plus,
   RefreshCw,
@@ -215,7 +215,20 @@ export function App() {
   const [diskUpdateAvailable, setDiskUpdateAvailable] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
   const [activeOutlineId, setActiveOutlineId] = useState<string>("");
-  const [railOpen, setRailOpen] = useState(true);
+  const railMedia = useMemo(() => window.matchMedia("(max-width: 960px)"), []);
+  const [railOverlay, setRailOverlay] = useState(railMedia.matches);
+  const [dockedOpen, setDockedOpen] = useState(true);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+  const railOpen = railOverlay ? overlayOpen : dockedOpen;
+  const setRailOpen = railOverlay ? setOverlayOpen : setDockedOpen;
+  useEffect(() => {
+    const onResize = () => {
+      setRailOverlay(railMedia.matches);
+      setOverlayOpen(false);
+    };
+    railMedia.addEventListener("change", onResize);
+    return () => railMedia.removeEventListener("change", onResize);
+  }, [railMedia]);
   const [railTab, setRailTab] = useState<"outline" | "assets" | "review" | "dossier">("outline");
   const [readmePreview, setReadmePreview] = useState<string>("");
   const [checkReport, setCheckReport] = useState<{
@@ -635,6 +648,7 @@ export function App() {
   // Ctrl+S / Ctrl+= / Ctrl+- / Ctrl+0 快捷键
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !modal && !e.defaultPrevented) setOverlayOpen(false);
       if (!e.ctrlKey && !e.metaKey) return;
       const k = e.key.toLowerCase();
       if (k === "s") {
@@ -655,7 +669,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleSave, applyZoom]);
+  }, [handleSave, applyZoom, modal]);
 
   // 大纲跳转：优先匹配引擎原生 Heading blockId，中文非标准标题段落回退到精确文本检索定位
   const handleJumpToHeading = useCallback(
@@ -1455,7 +1469,7 @@ export function App() {
         </>
       ) : (
         <>
-          <header className="w-topbar">
+          <header className="w-topbar w-editor-bar">
             <div className="w-topbar-left">
               <button
                 type="button"
@@ -1468,10 +1482,13 @@ export function App() {
               <button
                 type="button"
                 className="w-btn w-btn-icon"
-                title={railOpen ? "收起左侧栏" : "展开左侧栏"}
+                title={railOpen ? "收起右侧栏" : "展开右侧栏"}
+                aria-expanded={railOpen && !!loaded}
+                aria-label={railOpen ? "收起右侧栏" : "展开右侧栏"}
+                disabled={!loaded}
                 onClick={() => setRailOpen((v) => !v)}
               >
-                <PanelLeft size={15} />
+                <PanelRight size={15} />
               </button>
               <select
                 className="w-doc-select"
@@ -1621,10 +1638,88 @@ export function App() {
             </div>
           </header>
 
-          {/* 主工作区：左栏（大纲/活态资产/审校/档案）+ 中栏（原生 Word 画布） */}
           <div className="w-body">
+        <main
+          className="w-canvas-wrap"
+          onPointerDownCapture={overlayOpen ? () => setOverlayOpen(false) : undefined}
+        >
+          {loaded && docxBytes ? (
+            <>
+              <div className="w-editor-host" ref={editorHostRef}>
+                <DocxEditor
+                  key={`${loaded.record.key}:${docVersion}`}
+                  document={docxBytes}
+                  title={loaded.record.title}
+                  fonts={EMPTY_FONTS}
+                  localFonts="detect"
+                  locale="zh-CN"
+                  i18n={zhCN}
+                  menu={false}
+                  navigation={false}
+                  author="作者"
+                  colorMode={theme}
+                  fontNotice={false}
+                  onReady={(editor) => {
+                    editorRef.current = editor;
+                    readyAtRef.current = Date.now();
+                    savedRevisionRef.current = editor.getDocumentHandle().revision;
+                    setDirty(false);
+                    setZoomPct(Math.round((editor.getZoom() || 1) * 100));
+                  }}
+                  onChange={(change: DocumentChange) => {
+                    if (change.source) return;
+                    if (loadedRef.current?.record.readOnly) {
+                      savedRevisionRef.current = change.revision;
+                      return;
+                    }
+                    // 忽略编辑器初始化或大文档字体/分页重排触发的伪脏态，避免阻断 AI 磁盘热重载
+                    if (!userInteractedRef.current || Date.now() - readyAtRef.current < 800) {
+                      savedRevisionRef.current = change.revision;
+                      return;
+                    }
+                    if (change.revision === savedRevisionRef.current) return;
+                    setDirty(true);
+                    scheduleAutoSave();
+                  }}
+                />
+              </div>
+              <div className="w-zoom-bar" aria-label="页面缩放">
+                <button
+                  type="button"
+                  title="缩小 (Ctrl + -)"
+                  onClick={() => applyZoom((editorRef.current?.getZoom() || 1) - 0.1)}
+                >
+                  <Minus size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="w-zoom-pct"
+                  title="点击恢复自适应页宽 (Ctrl + 0)"
+                  onClick={() => applyZoom("auto")}
+                >
+                  {zoomPct}%
+                </button>
+                <button
+                  type="button"
+                  title="放大 (Ctrl + +)"
+                  onClick={() => applyZoom((editorRef.current?.getZoom() || 1) + 0.1)}
+                >
+                  <Plus size={12} />
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="w-empty">
+              <div className="w-empty-badge">
+                <RefreshCw size={20} className="w-spin" />
+              </div>
+              <h2>正在载入文稿…</h2>
+              <p>正在解析 Word 主稿与章节大纲，请稍候。</p>
+            </div>
+          )}
+        </main>
         {railOpen && loaded && (
-          <aside className="w-rail">
+          <aside className={railOverlay ? "w-rail is-overlay" : "w-rail"} aria-label="文稿工具">
             <div className="w-rail-tabs-wrap">
               <div className="w-rail-tabs" role="tablist">
                 <button
@@ -1686,7 +1781,10 @@ export function App() {
                         className={`w-outline-item ${activeOutlineId === node.paragraphId ? "is-active" : ""}`}
                         style={{ paddingLeft: 8 + (node.level - 1) * 12 }}
                         title={`跳转到：${node.title}`}
-                        onClick={() => handleJumpToHeading(node, idx)}
+                        onClick={() => {
+                          handleJumpToHeading(node, idx);
+                          setOverlayOpen(false);
+                        }}
                       >
                         <span>{node.title}</span>
                         <small>{node.charCount}字</small>
@@ -1996,84 +2094,6 @@ export function App() {
             </div>
           </aside>
         )}
-
-        {/* 中栏：内置原生 Word (.docx) WYSIWYG 编辑器 */}
-        <main className="w-canvas-wrap">
-          {loaded && docxBytes ? (
-            <>
-              <div className="w-editor-host" ref={editorHostRef}>
-                <DocxEditor
-                  key={`${loaded.record.key}:${docVersion}`}
-                  document={docxBytes}
-                  title={loaded.record.title}
-                  fonts={EMPTY_FONTS}
-                  localFonts="detect"
-                  locale="zh-CN"
-                  i18n={zhCN}
-                  menu={false}
-                  navigation={false}
-                  author="作者"
-                  colorMode={theme}
-                  fontNotice={false}
-                  onReady={(editor) => {
-                    editorRef.current = editor;
-                    readyAtRef.current = Date.now();
-                    savedRevisionRef.current = editor.getDocumentHandle().revision;
-                    setDirty(false);
-                    setZoomPct(Math.round((editor.getZoom() || 1) * 100));
-                  }}
-                  onChange={(change: DocumentChange) => {
-                    if (change.source) return;
-                    if (loadedRef.current?.record.readOnly) {
-                      savedRevisionRef.current = change.revision;
-                      return;
-                    }
-                    // 忽略编辑器初始化或大文档字体/分页重排触发的伪脏态，避免阻断 AI 磁盘热重载
-                    if (!userInteractedRef.current || Date.now() - readyAtRef.current < 800) {
-                      savedRevisionRef.current = change.revision;
-                      return;
-                    }
-                    if (change.revision === savedRevisionRef.current) return;
-                    setDirty(true);
-                    scheduleAutoSave();
-                  }}
-                />
-              </div>
-              <div className="w-zoom-bar" aria-label="页面缩放">
-                <button
-                  type="button"
-                  title="缩小 (Ctrl + -)"
-                  onClick={() => applyZoom((editorRef.current?.getZoom() || 1) - 0.1)}
-                >
-                  <Minus size={12} />
-                </button>
-                <button
-                  type="button"
-                  className="w-zoom-pct"
-                  title="点击恢复自适应页宽 (Ctrl + 0)"
-                  onClick={() => applyZoom("auto")}
-                >
-                  {zoomPct}%
-                </button>
-                <button
-                  type="button"
-                  title="放大 (Ctrl + +)"
-                  onClick={() => applyZoom((editorRef.current?.getZoom() || 1) + 0.1)}
-                >
-                  <Plus size={12} />
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className="w-empty">
-              <div className="w-empty-badge">
-                <RefreshCw size={20} className="w-spin" />
-              </div>
-              <h2>正在载入文稿…</h2>
-              <p>正在解析 Word 主稿与章节大纲，请稍候。</p>
-            </div>
-          )}
-        </main>
       </div>
         </>
       )}
