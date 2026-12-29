@@ -10,6 +10,8 @@ test("Word canvas precedes the shared right rail in DOM and keyboard order", () 
   assert.match(app, /<PanelRight\b/);
   assert.match(app, /aria-expanded=\{railOpen && !!loaded\}/);
   assert.doesNotMatch(app, /左侧栏|PanelLeft/);
+  assert.match(app, /<aside[^>]*>\s*<SideRailHandle \/>/);
+  assert.match(css, /\.w-rail\s*\{[^}]*width:\s*var\(--db-side-rail-width, 336px\);[^}]*flex: none;/);
   assert.match(css, /\.w-rail\s*\{[^}]*border-left:/);
 });
 

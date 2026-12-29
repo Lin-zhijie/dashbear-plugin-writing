@@ -37,9 +37,10 @@ body,
 /* 顶部栏：与 DashBear 宿主头部等高（44px）并保持同一中性发丝分隔线 */
 .w-topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 5px 10px;
   padding: 5px 14px;
   background: var(--bg);
   border-bottom: 1px solid var(--line-2);
@@ -50,22 +51,26 @@ body,
 .w-topbar-left,
 .w-topbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
 
-.w-editor-bar {
-  overflow-x: auto;
+.w-topbar-right {
+  margin-left: auto;
+  justify-content: flex-end;
 }
 
-.w-editor-bar > div {
-  flex: none;
+.w-editor-bar .w-topbar-left {
+  flex: 1 1 340px;
   white-space: nowrap;
 }
 
 .w-doc-select {
   height: 30px;
+  flex: 1 1 110px;
+  min-width: 100px;
   max-width: 240px;
   padding: 0 10px;
   border-radius: var(--r-md);
@@ -194,7 +199,8 @@ body,
 
 /* 右侧文档结构 / 活态资产 / 审校 / 档案栏 */
 .w-rail {
-  width: 280px;
+  position: relative;
+  width: var(--db-side-rail-width, 336px);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -206,7 +212,7 @@ body,
 .w-rail.is-overlay {
   position: absolute;
   inset: 0 0 0 auto;
-  max-width: 90%;
+  max-width: calc(100% - 16px);
   z-index: 35;
   box-shadow: -4px 0 18px rgb(0 0 0 / 12%);
 }
@@ -444,7 +450,7 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* 空状态：优雅克制的编辑卡片，与右侧写作专家卡片质感一致 */
+/* 文稿库空状态 */
 .w-empty {
   margin: auto;
   max-width: 440px;
@@ -489,6 +495,8 @@ body,
 
 .w-empty-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 8px;
   margin-top: 6px;
@@ -629,7 +637,7 @@ body,
 
 .w-home-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 14px;
   max-width: 1280px;
   margin: 0 auto;
@@ -712,6 +720,7 @@ body,
   max-width: 1280px;
   margin: 0 auto 16px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
@@ -898,6 +907,18 @@ body,
 
 .w-spin {
   animation: w-spin 0.85s linear infinite;
+}
+
+@media (max-width: 1320px) {
+  .w-topbar {
+    padding-inline: 10px;
+  }
+  .w-topbar .w-btn:not(.w-btn-icon) {
+    padding-inline: 7px;
+  }
+  .w-editor-bar .w-topbar-right .w-btn:not(.w-btn-icon, .w-btn-primary) svg {
+    display: none;
+  }
 }
 
 @keyframes w-spin {

@@ -46,7 +46,7 @@ function makeTinyPng(r, g, b) {
   ]);
 }
 
-test("写作台：产物工作区、OOXML 原生批注/修订、跨插件热回流与五维体检闭环", async () => {
+test("中文写作：产物工作区、OOXML 原生批注/修订、跨插件热回流与五维体检闭环", async () => {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "dashbear-writing-test-"));
   const scope = { scopeId: "top_test", workspaceRoot: tmp, displayName: "测试课题" };
   const plugin = createDashBearPlugin({ mode: "embedded" });
@@ -54,6 +54,8 @@ test("写作台：产物工作区、OOXML 原生批注/修订、跨插件热回�
   try {
     // 1. Manifest 契约完整
     assert.equal(plugin.manifest.id, "writing");
+    assert.equal(plugin.manifest.displayName, "中文写作");
+    assert.equal(plugin.manifest.standaloneName, plugin.manifest.displayName);
     assert.equal(plugin.manifest.workspaceDir, "writing");
     assert.equal(plugin.manifest.artifactWorkspace?.action, "object.workspace");
     assert.equal(plugin.manifest.artifactWorkspace?.listAction, "object.workspaces");
@@ -150,7 +152,7 @@ test("写作台：产物工作区、OOXML 原生批注/修订、跨插件热回�
     assert.equal(hotSynced.replacedCount, 1);
     assert.notEqual(hotSynced.mediaSha256, inserted.mediaSha256);
 
-    // 7. 跨插件文献台 GB/T 7714 引文插入
+    // 7. 跨插件「文献」 GB/T 7714 引文插入
     const cited = await plugin.handleBridgeAction(scope, "writing.assetInsertCitation", {
       key: "nsfc-2026",
       uri: "dashbear://plugin/literature/paper/vaswani2017",

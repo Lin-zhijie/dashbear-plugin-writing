@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DashBear 写作台 PDF 分页排版体检脚本（基于 PyMuPDF / fitz）。
+DashBear 中文写作 PDF 分页排版体检脚本（基于 PyMuPDF / fitz）。
 检测：
 1. orphan-caption: 孤图注（图题独自落在页顶且上方无图，或孤立在页底）
 2. orphan-table-title: 孤表题（表题落在页底 12% 区域且下方无表内容）

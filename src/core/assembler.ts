@@ -300,7 +300,7 @@ async function buildFigureAnchorXml(
   ctx.figureCounter++;
   const resolved = await resolveDiagramAsset(ctx.workspaceRoot, diagramKey);
   if (!resolved) {
-    const fallbackCap = customCaption || `图 ${ctx.figureCounter} ${diagramKey}（待绘图台渲染 thumb.png）`;
+    const fallbackCap = customCaption || `图 ${ctx.figureCounter} ${diagramKey}（待「绘图」渲染 thumb.png）`;
     return [makeBodyParagraphXml(`【图示占位：${fallbackCap}】`, style, { center: true, bold: true })];
   }
 
@@ -393,7 +393,7 @@ async function markdownToOoxmlFragments(
       continue;
     }
 
-    // 活态绘图台血缘锚点：[FIGURE:diagram-key] 或 [FIGURE:diagram-key | 自定义图题]
+    // 活态「绘图」血缘锚点：[FIGURE:diagram-key] 或 [FIGURE:diagram-key | 自定义图题]
     const figMatch = /^\[FIGURE:\s*([^\]|]+?)(?:\s*\|\s*([^\]]+))?\]$/i.exec(trimmed);
     if (figMatch) {
       const figFrags = await buildFigureAnchorXml(figMatch[1]!.trim(), figMatch[2]?.trim(), ctx, style);

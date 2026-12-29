@@ -6,7 +6,7 @@ export const catalog: CliCatalog = {
     {
       command: "list",
       title: "列出文稿",
-      description: "列出当前工作区写作台内的全部文稿产物工作区",
+      description: "列出当前工作区中文写作内的全部文稿产物工作区",
       flags: [{ name: "--root", type: "string", required: false, description: "课题工作区根目录" }],
       examples: ["dashbear-writing list --json"],
     },
@@ -21,7 +21,7 @@ export const catalog: CliCatalog = {
         { name: "--funding", type: "string", required: false, description: "申报类别（如 国家重点研发计划 / 国家自然科学基金面上项目）" },
         { name: "--funding-profile", type: "string", required: false, description: "体检赛道：nsfc | most-key-rd | provincial | thesis | general" },
         { name: "--file", type: "string", required: false, description: "可选：导入已有官方空白 .docx/.doc 模板路径" },
-        { name: "--from-doc", type: "string", required: false, description: "可选：从写作台内已有只读官方模板 key 派生新草稿" },
+        { name: "--from-doc", type: "string", required: false, description: "可选：从中文写作内已有只读官方模板 key 派生新草稿" },
         { name: "--supersedes", type: "string", required: false, description: "可选：声明本稿是哪篇旧版文稿的升级替代版（首页自动折叠旧版）" },
         { name: "--role", type: "string", required: false, description: "draft | template（设为 template 时自动只读锁定）" },
         { name: "--read-only", type: "boolean", required: false, description: "是否锁定为只读官方模板" },
@@ -98,7 +98,7 @@ export const catalog: CliCatalog = {
       description: "自动识别 .docx/.doc 模板的字体/字号/行距/纯黑白/表格底纹样式契约、分节符锚点、trHeight exact 截切风险与残留官方提示语",
       flags: [
         { name: "--file", type: "string", required: false, description: "官方模板 .docx/.doc 路径" },
-        { name: "--key", type: "string", required: false, description: "或写作台内已有文稿标识" },
+        { name: "--key", type: "string", required: false, description: "或中文写作内已有文稿标识" },
       ],
       examples: ['dashbear-writing template inspect --file "附件2.3.docx" --json'],
     },
@@ -115,7 +115,7 @@ export const catalog: CliCatalog = {
     {
       command: "assemble",
       title: "原模板保真多章节合稿",
-      description: "按声明式 assembly.json 将分章 Markdown 与 [FIGURE:<key>] 活态图锚点原位合入官方模板，克隆原样式、清提示语、修固定行高并自动登记绘图台血缘",
+      description: "按声明式 assembly.json 将分章 Markdown 与 [FIGURE:<key>] 活态图锚点原位合入官方模板，克隆原样式、清提示语、修固定行高并自动登记「绘图」血缘",
       flags: [
         { name: "--key", type: "string", required: true, description: "目标草稿文稿标识" },
         { name: "--spec", type: "string", required: true, description: "assembly.json 路径或内联 JSON" },
@@ -212,7 +212,7 @@ export const catalog: CliCatalog = {
     },
     {
       command: "sync",
-      title: "刷新写作台索引",
+      title: "刷新中文写作索引",
       description: "重新生成 writing/README.md 总索引",
       flags: [],
       examples: ["dashbear-writing sync"],

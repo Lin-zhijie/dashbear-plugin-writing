@@ -1,3 +1,4 @@
+type ConnectSideRail = (width: unknown, send?: (width: number) => void) => void;
 const PROTOCOL = "dashbear-plugin-bridge/v1";
 
 export interface ArtifactAssetSnapshot {
@@ -63,8 +64,10 @@ export interface WritingBridge {
   };
 }
 
-function createEmbeddedBridge(instanceId: string): WritingBridge {
+function createEmbeddedBridge(instanceId: string, connectSideRail: ConnectSideRail): WritingBridge {
   let seq = 0;
+  let initialized = false;
+  let lastPosition: Record<string, unknown> | null = null;
   const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   const listeners = new Set<(event: string, payload: unknown) => void>();
 
@@ -74,7 +77,17 @@ function createEmbeddedBridge(instanceId: string): WritingBridge {
 
   window.addEventListener("message", (ev) => {
     const data = ev.data;
-    if (!data || data.protocol !== PROTOCOL || data.instanceId !== instanceId) return;
+    if (ev.source !== window.parent || !data || data.protocol !== PROTOCOL || data.instanceId !== instanceId) return;
+    // The host resets its position at ready. Replay only the latest view after the handshake.
+    if (data.type === "init") {
+      initialized = true;
+      connectSideRail(data.payload?.sideRailWidth, (width) =>
+        post({ type: "event", event: "side-rail-width", payload: { width } }),
+      );
+      if (lastPosition) post({ type: "event", event: "page-context", payload: lastPosition });
+      listeners.forEach((fn) => fn("init", data.payload));
+      return;
+    }
     if (data.type === "res" && typeof data.reqId === "string") {
       const task = pending.get(data.reqId);
       pending.delete(data.reqId);
@@ -84,6 +97,7 @@ function createEmbeddedBridge(instanceId: string): WritingBridge {
       return;
     }
     if (data.type === "event" && typeof data.event === "string") {
+      if (initialized && data.event === "side-rail-width") connectSideRail(data.payload?.width);
       listeners.forEach((fn) => fn(data.event, data.payload));
     }
   });
@@ -106,7 +120,10 @@ function createEmbeddedBridge(instanceId: string): WritingBridge {
     toast: (message, level = "info") => {
       void request("ui.toast", { message, level }).catch(() => {});
     },
-    reportPageContext: (payload) => post({ type: "event", event: "page-context", payload }),
+    reportPageContext(payload) {
+      lastPosition = payload;
+      if (initialized) post({ type: "event", event: "page-context", payload });
+    },
     reportDocumentSelection: (payload) => post({ type: "event", event: "document-selection", payload }),
     ackOpenObject: (payload) => post({ type: "event", event: "open-object-result", payload }),
     onEvent: (listener) => {
@@ -166,11 +183,41 @@ function createStandaloneBridge(): WritingBridge {
 }
 
 let cached: WritingBridge | null = null;
-export function getBridge(): WritingBridge {
+export function getBridge(connectSideRail: ConnectSideRail): WritingBridge {
   if (cached) return cached;
   const params = new URLSearchParams(window.location.search);
   const mode = params.get("mode");
   const instanceId = params.get("instanceId");
-  cached = mode === "embedded" && instanceId ? createEmbeddedBridge(instanceId) : createStandaloneBridge();
+  cached = mode === "embedded" && instanceId ? createEmbeddedBridge(instanceId, connectSideRail) : createStandaloneBridge();
   return cached;
+}
+
+export function writingLocation(input: {
+  doc: { record: { key: string; title: string }; docxPath: string } | null;
+  home: "drafts" | "templates" | "archived";
+  rail: "outline" | "assets" | "review" | "dossier" | null;
+  modal: "create" | "diagram" | "literature" | "comment" | null;
+  page?: number;
+  commentPara?: string;
+  dirty: boolean;
+}) {
+  const { doc, home, rail, modal, page, dirty } = input;
+  if (modal === "create") return { key: "writing:view:create", title: "新建文稿" };
+  if (!doc) return {
+    key: `writing:view:${home}`,
+    title: { drafts: "文稿列表", templates: "模板列表", archived: "已归档文稿" }[home],
+  };
+  const { key, title } = doc.record;
+  const path = doc.docxPath;
+  const paragraph = /^p_(\d+)$/.exec(input.commentPara ?? "");
+  const anchor = modal === "comment" && paragraph && Number(paragraph[1]) > 0
+    ? `第 ${Number(paragraph[1])} 段`
+    : page && page > 0 && Number.isSafeInteger(page) ? `第 ${page} 页` : "";
+  const panel = modal ? { comment: "添加批注", diagram: "插入图示", literature: "插入文献" }[modal]
+    : rail ? { outline: "大纲", assets: "图文来源", review: "审校", dossier: "文稿档案" }[rail] : "";
+  return {
+    key, title: /(:\/\/|www\.|@|\\|[\x00-\x1f])/i.test(title) ? "文稿" : title.slice(0, 160),
+    ...(path === `writing/docs/${key}/document.docx` && !/[\\/:]|^\.\.?$/.test(key) ? { path } : {}),
+    dirty, location: [anchor, panel].filter(Boolean).join(" · ") || "文稿编辑",
+  };
 }

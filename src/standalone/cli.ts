@@ -10,4 +10,4 @@ for (let i = 0; i < args.length; i++) {
 }
 
 const { url } = await startStandaloneServer({ root, port });
-console.log(`DashBear 写作台独立版已启动：${url}（工作区：${root}）`);
+console.log(`DashBear 中文写作独立版已启动：${url}（工作区：${root}）`);

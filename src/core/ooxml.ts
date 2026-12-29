@@ -237,7 +237,7 @@ export async function createStarterDocx(options: {
           makeTitle(title),
           makeBody(`申报类别：${fundingLabel}（可在顶部「导入模板」替换为官方空白 .docx 模板）`, false),
           makeHeading(1, "一、项目的立项依据"),
-          makeBody("在此阐述本项目的科学背景、国内外研究进展与核心卡脖子瓶颈，并结合文献台真实论文引出关键科学问题。"),
+          makeBody("在此阐述本项目的科学背景、国内外研究进展与核心卡脖子瓶颈，并结合「文献」真实论文引出关键科学问题。"),
           makeHeading(1, "二、项目的研究内容、研究目标，以及拟解决的关键科学问题"),
           makeHeading(2, "1. 研究内容"),
           makeBody("围绕核心科学问题拆解 3–4 个递进子课题，明确各子课题之间的逻辑依赖。"),
@@ -246,7 +246,7 @@ export async function createStarterDocx(options: {
           makeHeading(2, "3. 拟解决的关键科学问题"),
           makeBody("凝练 2–3 条具体、可证伪的科学问题，与前文立项依据和后文创新点严格一一对应。"),
           makeHeading(1, "三、拟采取的研究方案及可行性分析"),
-          makeBody("说明研究方法、技术路线（建议从左侧「插入课题图示」关联绘图台技术路线图）、实验验证与风险对策。"),
+          makeBody("说明研究方法、技术路线（建议从左侧「插入课题图示」关联「绘图」技术路线图）、实验验证与风险对策。"),
           makeHeading(1, "四、本项目的特色与创新之处"),
           makeBody("凝练 2–3 条特色与创新点，写清相比前人代表工作的具体机制突破。"),
           makeHeading(1, "五、年度研究计划及预期研究结果"),
@@ -254,16 +254,16 @@ export async function createStarterDocx(options: {
           makeHeading(1, "六、研究基础与工作条件"),
           makeBody("梳理团队前期预实验结果、代表性论著与软硬件实验平台支撑。"),
           makeHeading(1, "参考文献"),
-          makeBody("通过顶部或左侧「插入文献台引文」自动按 GB/T 7714 格式追加真论文引文。", false),
+          makeBody("通过顶部或左侧「插入文献引文」自动按 GB/T 7714 格式追加真论文引文。", false),
         ]
       : [
           makeTitle(title),
           makeHeading(1, "一、引言"),
           makeBody("在此开始撰写正文，右侧「写作专家 Bot」可随时结合当前选区与课题资料协助审校。"),
           makeHeading(1, "二、核心方法与讨论"),
-          makeBody("支持通过上方工具栏关联绘图台活态图示与文献台真实参考文献。"),
+          makeBody("支持通过上方工具栏关联「绘图」活态图示与「文献」真实参考文献。"),
           makeHeading(1, "参考文献"),
-          makeBody("通过「插入文献台引文」自动维护参考文献表。", false),
+          makeBody("通过「插入文献引文」自动维护参考文献表。", false),
         ];
 
   const documentXml =
@@ -974,7 +974,7 @@ export async function hotReplaceLinkedImageInDocx(
 }
 
 /**
- * 插入文献台引用标号（如 [1]）并自动在文末「参考文献」章节追加 GB/T 7714 条目。
+ * 插入「文献」引用标号（如 [1]）并自动在文末「参考文献」章节追加 GB/T 7714 条目。
  */
 export async function insertLinkedCitationToDocx(
   bytes: Buffer | Uint8Array,

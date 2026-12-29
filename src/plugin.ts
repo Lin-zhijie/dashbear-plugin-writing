@@ -24,7 +24,7 @@ export function createDashBearPlugin(
     server.registerTool(
       "writing_get_guidance",
       {
-        title: "写作台指导",
+        title: "中文写作指导",
         description:
           "撰写或审校中文基金申请书与科研长文稿前，先用 category=bootstrap 读取写作原则、产物工作区规范与 dashbear-writing CLI 命令目录；按 entryId 选读五维对齐、中文行文、模拟函评、OOXML 安全修订与跨插件血缘专题。",
         inputSchema: guideSchema,
@@ -138,7 +138,7 @@ export function createDashBearPlugin(
         case "writing.applyLineages":
           return writingLibrary(scope.workspaceRoot, "applyLineages", data);
         default:
-          throw Error("未知写作台桥接动作：" + action);
+          throw Error("未知中文写作桥接动作：" + action);
       }
     },
   };

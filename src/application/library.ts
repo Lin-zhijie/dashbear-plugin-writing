@@ -235,7 +235,7 @@ async function rebuildRootIndex(workspaceRoot: string) {
     } catch {}
   }
   const content = [
-    "# 写作台文稿索引",
+    "# 中文写作文稿索引",
     "",
     rows.length ? rows.join("\n") : "_尚未创建任何文稿产物工作区。_",
     "",
@@ -475,7 +475,7 @@ export async function writingLibrary(
   if (action === "overview.summary") {
     const res = (await writingLibrary(workspaceRoot, "list")) as { items: Array<Record<string, unknown>> };
     return {
-      title: "写作台",
+      title: "中文写作",
       count: res.items.length,
       recent: res.items.slice(0, 4).map((it) => ({
         key: it.key,
@@ -570,7 +570,7 @@ export async function writingLibrary(
     return {
       kind: "markdown",
       title: s.record.title,
-      subtitle: `写作台 · ${s.record.fundingType || s.record.docType} · ${inspection.stats.totalChars} 字`,
+      subtitle: `中文写作 · ${s.record.fundingType || s.record.docType} · ${inspection.stats.totalChars} 字`,
       path: `${s.relativeDir}/README.md`,
       markdown: mdLines.join("\n"),
     };
@@ -867,7 +867,7 @@ export async function writingLibrary(
       await appendReadmeEntry(
         s.baseDir,
         updated,
-        action === "archive" ? "归档移出写作台在写列表（保留全部文件）" : "从归档恢复至在写列表",
+        action === "archive" ? "归档移出在写列表（保留全部文件）" : "从归档恢复至在写列表",
       );
       return { key: s.key, archived: action === "archive" };
     }
@@ -987,7 +987,7 @@ export async function writingLibrary(
       });
       const nextSha = hashBytes(assembled.bytes);
       const now = new Date().toISOString();
-      // 合并新挂载的绘图台活态血缘（同 URI 覆盖为最新快照，保留既有文献引文血缘）
+      // 合并新挂载的「绘图」活态血缘（同 URI 覆盖为最新快照，保留既有文献引文血缘）
       const newUris = new Set(assembled.assetLinks.map((a) => a.uri));
       const mergedLinks: AssetLink[] = [
         ...s.record.assetLinks.filter((a) => !newUris.has(a.uri)),
@@ -1471,6 +1471,6 @@ export async function writingLibrary(
       return { synced: true, count: items.length };
     }
 
-    throw Error("未知写作台操作：" + action);
+    throw Error("未知中文写作操作：" + action);
   });
 }

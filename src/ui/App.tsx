@@ -1,3 +1,4 @@
+import { SideRailHandle, connectSideRail } from "@dashbear/ui-tokens/side-rail";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DocxEditor } from "@docx-editor.dev/react";
 import "@docx-editor.dev/react/styles.css";
@@ -35,6 +36,7 @@ import {
 } from "lucide-react";
 import {
   getBridge,
+  writingLocation,
   type ArtifactAssetSnapshot,
   type PluginObjectSummary,
 } from "./bridge.js";
@@ -190,7 +192,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 export function App() {
-  const bridge = useMemo(() => getBridge(), []);
+  const bridge = useMemo(() => getBridge(connectSideRail), []);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     const t = new URLSearchParams(window.location.search).get("theme");
     return t === "dark" ? "dark" : "light";
@@ -264,6 +266,7 @@ export function App() {
   const userInteractedRef = useRef<boolean>(false);
   const savedRevisionRef = useRef<number>(0);
   const savingRef = useRef<boolean>(false);
+  const navigation = useRef(0);
   const loadingDocRef = useRef<boolean>(false);
   const dirtyRef = useRef<boolean>(false);
   dirtyRef.current = dirty;
@@ -309,11 +312,16 @@ export function App() {
 
   const loadDoc = useCallback(
     async (key: string) => {
+      const seq = ++navigation.current;
       loadingDocRef.current = true;
       setRefreshing(true);
       try {
         const data = await bridge.invoke<LoadedDoc>("writing.load", { key });
+        if (seq !== navigation.current) throw Error("已切换文稿");
         userInteractedRef.current = false;
+        setActiveOutlineId("");
+        setPage(undefined);
+        setPageEditor(null);
         setLoaded(data);
         setActiveKey(key);
         setView("editor");
@@ -322,14 +330,17 @@ export function App() {
         setDocVersion((v) => v + 1);
         if (data.readmeExists) {
           const rd = await bridge.readText(data.readmePath).catch(() => ({ exists: false, content: "" }));
+          if (seq !== navigation.current) throw Error("已切换文稿");
           setReadmePreview(rd.exists ? rd.content : "");
         } else {
           setReadmePreview("");
         }
         return data;
       } finally {
-        loadingDocRef.current = false;
-        setRefreshing(false);
+        if (seq === navigation.current) {
+          loadingDocRef.current = false;
+          setRefreshing(false);
+        }
       }
     },
     [bridge],
@@ -425,7 +436,7 @@ export function App() {
     [bridge, dirty, loadDoc, notify],
   );
 
-  // Initial load: 默认展示写作台文稿库主页（除非由外部链接 open-object 精准直达某篇文稿）
+  // Initial load: 默认展示中文写作文稿库主页（除非由外部链接 open-object 精准直达某篇文稿）
   useEffect(() => {
     void refreshList();
   }, [refreshList]);
@@ -495,24 +506,41 @@ export function App() {
     });
   }, [bridge, checkDiskUpdate, loadDoc, refreshList, syncLinkedAssets]);
 
-  // Publish page-context so the right-side "写作专家 Bot" always sees current doc & draft status
+  const [page, setPage] = useState<number>();
+  const [pageEditor, setPageEditor] = useState<Editor | null>(null);
   useEffect(() => {
-    if (view !== "editor" || !loaded) {
-      bridge.reportPageContext(null);
-      return;
-    }
-    bridge.reportPageContext({
-      key: loaded.record.key,
-      kind: "document",
-      title: loaded.record.title,
-      path: loaded.docxPath,
-      workspaceDir: loaded.workspaceDir,
-      readmePath: loaded.readmePath,
-      dirty,
-      summary: `${loaded.record.fundingType || loaded.record.docType} · ${loaded.inspection.stats.totalChars} 字 · 待审修订 ${loaded.inspection.stats.revisionCount} · 批注 ${loaded.inspection.stats.commentCount}`,
-      assetLinks: loaded.record.assetLinks.map((a) => ({ uri: a.uri, title: a.title, role: a.role })),
-    });
-  }, [bridge, loaded, dirty]);
+    const host = editorHostRef.current;
+    if (!host || !pageEditor || view !== "editor") return;
+    let frame = 0;
+    const update = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (editorRef.current !== pageEditor) return;
+        setZoomPct(Math.round(pageEditor.getZoom() * 100));
+        if (bridge.mode === "embedded") setPage(pageEditor.getCurrentPage("viewport"));
+      });
+    };
+    const unsubscribe = pageEditor.on("selectionChange", update);
+    const observer = new ResizeObserver(update);
+    observer.observe(host);
+    if (bridge.mode === "embedded") host.addEventListener("scroll", update, true);
+    update();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      unsubscribe();
+      host.removeEventListener("scroll", update, true);
+    };
+  }, [bridge, pageEditor, view]);
+
+  useEffect(() => {
+    if (bridge.mode !== "embedded") return;
+    bridge.reportPageContext(writingLocation({
+      doc: view === "editor" ? loaded : null, home: homeScope, rail: railOpen ? railTab : null,
+      modal, page, commentPara, dirty,
+    }));
+  }, [bridge, view, homeScope, loaded, railOpen, railTab, modal, page, commentPara, dirty]);
 
   const performSave = useCallback(
     async (options: { autosave?: boolean; silent?: boolean } = {}) => {
@@ -794,7 +822,7 @@ export function App() {
     try {
       const snap = await bridge.host.resolvePluginObject(uri, { includeEmbedBytes: true });
       if (!snap?.embed?.bytesBase64) {
-        notify("该图示尚未生成 PNG 预览/导出图，请先在绘图台保存或渲染一次", true);
+        notify("该图示尚未生成 PNG 预览/导出图，请先在「绘图」保存或渲染一次", true);
         return;
       }
       await bridge.invoke("writing.assetInsertFigure", {
@@ -868,7 +896,7 @@ export function App() {
     try {
       const snap = await bridge.host.resolvePluginObject(link.uri, { includeEmbedBytes: true });
       if (!snap?.embed?.bytesBase64) {
-        notify("目标源图暂无最新 PNG 导出件，请先在绘图台保存/导出", true);
+        notify("目标源图暂无最新 PNG 导出件，请先在「绘图」保存/导出", true);
         return;
       }
       const res = await bridge.invoke<{ replacedCount: number }>("writing.assetHotSyncFigure", {
@@ -1012,6 +1040,10 @@ export function App() {
     if (dirtyRef.current && loadedRef.current) {
       await performSave({ autosave: true, silent: true });
     }
+    navigation.current++;
+    loadingDocRef.current = false;
+    setRefreshing(false);
+    setPageEditor(null);
     setView("home");
     setLoaded(null);
     setActiveKey("");
@@ -1128,7 +1160,7 @@ export function App() {
             <div className="w-topbar-left">
               <span className="w-home-title">
                 <PenLine size={16} />
-                写作台
+                中文写作
               </span>
               {docs.length > 0 && (
                 <div className="w-scope-tabs" role="tablist" aria-label="文稿分类">
@@ -1232,7 +1264,7 @@ export function App() {
                     {suggestedLineages.reduce((acc, c) => acc + c.keys.length - 1, 0)} 份历史旧版）
                   </strong>
                   <span>
-                    串联版本演进链后，主页自动折叠为单张主卡（随时切换旧版），且绘图台将精准识别最新稿「当前在用」配图
+                    串联版本演进链后，主页自动折叠为单张主卡（随时切换旧版），且「绘图」将精准识别最新稿「当前在用」配图
                   </span>
                 </div>
                 <button type="button" className="w-btn w-btn-primary w-btn-sm" onClick={() => void handleApplySuggestedLineages()}>
@@ -1257,7 +1289,7 @@ export function App() {
                 </div>
                 <h2>开始撰写你的基金申请书</h2>
                 <p>
-                  每一份本子拥有独立的产物工作区（原生 .docx 主稿 + README.md 前因后果 + 活态关联绘图台与文献台），支持内置 Word 编辑并随时与右侧「写作专家 Bot」协同审校。
+                  新建文稿或导入 Word 模板，在这里编辑正文、插入图表和文献。每份文稿都单独保存主稿、批注和修改记录。
                 </p>
                 <div className="w-empty-actions">
                   <button type="button" className="w-btn w-btn-primary" onClick={() => setModal("create")}>
@@ -1474,7 +1506,7 @@ export function App() {
               <button
                 type="button"
                 className="w-btn"
-                title="关闭当前文稿并返回写作台主页"
+                title="关闭当前文稿并返回中文写作主页"
                 onClick={() => void handleReturnHome()}
               >
                 <ArrowLeft size={13} />主页
@@ -1661,6 +1693,7 @@ export function App() {
                   fontNotice={false}
                   onReady={(editor) => {
                     editorRef.current = editor;
+                    setPageEditor(editor);
                     readyAtRef.current = Date.now();
                     savedRevisionRef.current = editor.getDocumentHandle().revision;
                     setDirty(false);
@@ -1720,6 +1753,7 @@ export function App() {
         </main>
         {railOpen && loaded && (
           <aside className={railOverlay ? "w-rail is-overlay" : "w-rail"} aria-label="文稿工具">
+            <SideRailHandle />
             <div className="w-rail-tabs-wrap">
               <div className="w-rail-tabs" role="tablist">
                 <button
@@ -1815,7 +1849,7 @@ export function App() {
                     <div className="w-card">
                       <div className="w-card-head">暂无跨插件活态血缘资产</div>
                       <div className="w-card-meta">
-                        插入绘图台技术路线图或文献台真论文后，可在此一键跳去修改、保存返回自动热回流应用，且支持 AI 顺藤摸瓜溯源核验。
+                        插入图示或引文后，可在这里打开源图或论文。修改源图并保存后，返回文稿即可同步更新。
                       </div>
                     </div>
                   ) : (
@@ -1842,7 +1876,7 @@ export function App() {
                                 {isStale ? "源图已更新" : "已同步"}
                               </span>
                             ) : (
-                              <span className="w-pill is-cite">文献台</span>
+                              <span className="w-pill is-cite">文献</span>
                             )}
                           </div>
                           {link.formattedGb7714 && <div className="w-card-meta">{link.formattedGb7714}</div>}
@@ -1850,7 +1884,7 @@ export function App() {
                           <div className="w-card-actions">
                             <button type="button" className="w-btn" onClick={() => void handleJumpToAsset(link)}>
                               <ExternalLink size={11} />
-                              {link.role === "figure" ? "去绘图台修改 ↗" : "去文献台查看 ↗"}
+                              {link.role === "figure" ? "去「绘图」修改 ↗" : "去「文献」查看 ↗"}
                             </button>
                             {link.role === "figure" && isStale && (
                               <button
@@ -1958,7 +1992,7 @@ export function App() {
                     loaded.inspection.comments.length === 0 &&
                     !checkReport && (
                       <div className="w-card-meta" style={{ padding: 8 }}>
-                        暂无待处理修订或批注。可在右侧「写作专家 Bot」中请 AI 对本子做模拟函评或段落润色。
+                        暂无待处理的修订或批注。{bridge.mode === "embedded" && "可以在当前会话中请助手模拟函评或润色段落。"}
                       </div>
                     )}
                 </>
@@ -2169,15 +2203,15 @@ export function App() {
         </div>
       )}
 
-      {/* 弹窗：插入绘图台活态图示 / 文献台真引文 */}
+      {/* 弹窗：插入「绘图」活态图示 / 「文献」真引文 */}
       {(modal === "diagram" || modal === "literature") && (
         <div className="w-modal-backdrop" onClick={() => setModal(null)}>
           <div className="w-modal" onClick={(e) => e.stopPropagation()}>
-            <h3>{modal === "diagram" ? "插入绘图台活态图示（支持改图热回流）" : "插入文献台真实参考文献（GB/T 7714）"}</h3>
+            <h3>{modal === "diagram" ? "从「绘图」插入图示（支持同步更新）" : "从「文献」插入参考文献（GB/T 7714）"}</h3>
             <div className="w-field">
               <input
                 type="search"
-                placeholder={modal === "diagram" ? "搜索课题绘图台图示…" : "搜索课题文献台论文…"}
+                placeholder={modal === "diagram" ? "搜索课题图示…" : "搜索课题论文…"}
                 value={pickerQuery}
                 onChange={(e) => setPickerQuery(e.target.value)}
                 autoFocus
@@ -2187,7 +2221,7 @@ export function App() {
               <div className="w-card-meta">正在读取课题资产…</div>
             ) : filteredPickerItems.length === 0 ? (
               <div className="w-card-meta">
-                {modal === "diagram" ? "课题绘图台暂无图示，可先去绘图台创建。" : "课题文献台暂无论文，可先去文献台入库。"}
+                {modal === "diagram" ? "暂无图示，可先去「绘图」创建。" : "暂无论文，可先去「文献」入库。"}
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 340, overflow: "auto" }}>
