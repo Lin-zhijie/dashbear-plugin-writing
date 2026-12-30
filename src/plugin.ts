@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { DashBearPlugin, PluginMode, PluginRegistrationManifest } from "@dashbear/plugin-sdk";
 import { WritingGuidance, guideOutputSchema, guideSchema } from "./application/guidance.js";
-import { writingLibrary } from "./application/library.js";
+import { writingBackground, writingLibrary } from "./application/library.js";
 import { checkWritingRuntime } from "./application/export.js";
 
 const registration = JSON.parse(
@@ -57,6 +57,9 @@ export function createDashBearPlugin(
       return expert().snapshot();
     },
     async handleBridgeAction(scope, action, payload) {
+      const embedded = (options.mode ?? "embedded") === "embedded";
+      if (embedded && action.startsWith("background."))
+        return writingBackground(scope.workspaceRoot, action, payload);
       const data = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
       const g = () => (data.expert === true ? expert() : guide());
       switch (action) {
@@ -76,7 +79,7 @@ export function createDashBearPlugin(
         case "object.references":
           return writingLibrary(scope.workspaceRoot, action, data);
         case "writing.list":
-          return writingLibrary(scope.workspaceRoot, "list", data);
+          return writingLibrary(scope.workspaceRoot, "list", data, embedded);
         case "writing.create":
           return writingLibrary(scope.workspaceRoot, "create", data);
         case "writing.show":
@@ -109,8 +112,12 @@ export function createDashBearPlugin(
           return writingLibrary(scope.workspaceRoot, "asset hotSyncFigure", data);
         case "writing.assetInsertCitation":
           return writingLibrary(scope.workspaceRoot, "asset insertCitation", data);
-        case "writing.check":
-          return writingLibrary(scope.workspaceRoot, "check", data);
+        case "writing.check": {
+          const result = await writingLibrary(scope.workspaceRoot, "check", data);
+          if (!embedded) return result;
+          const report = await writingBackground(scope.workspaceRoot, "background.inspect", {}).catch(() => null);
+          return { ...(result as object), ...report };
+        }
         case "writing.templateInspect":
           return writingLibrary(scope.workspaceRoot, "template inspect", data);
         case "writing.templateDiff":

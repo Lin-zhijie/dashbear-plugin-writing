@@ -179,8 +179,8 @@ export function keyFromWorkspacePath(rawPath?: string): string | undefined {
 async function docState(workspaceRoot: string, key: string) {
   const safeKey = segment(key);
   const baseDir = await within(workspaceRoot, "writing", "docs", safeKey);
-  const docxFile = path.join(baseDir, "document.docx");
-  const recordFile = path.join(baseDir, "record.json");
+  const docxFile = await within(baseDir, "document.docx");
+  const recordFile = await within(baseDir, "record.json");
   const readmeFile = path.join(baseDir, "README.md");
   const [rawRecord, rawDocx] = await Promise.all([readText(recordFile), readBytes(docxFile)]);
   const record = rawRecord ? recordSchema.parse(JSON.parse(rawRecord)) : null;
@@ -217,9 +217,18 @@ async function listAllKeys(workspaceRoot: string): Promise<string[]> {
       .filter((e) => e.isDirectory() && !e.isSymbolicLink())
       .map((e) => e.name)
       .sort();
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     return [];
   }
+}
+
+function indexRow(k: string, rec: WritingRecord) {
+  return `- **${rec.title}**（\`${k}\`，${rec.docType}）— [档案 README](docs/${k}/README.md) · [Word 主稿](docs/${k}/document.docx) · 更新于 ${rec.updatedAt}`;
+}
+
+function renderIndex(rows: string[]) {
+  return ["# 中文写作文稿索引", "", rows.length ? rows.join("\n") : "_尚未创建任何文稿产物工作区。_", ""].join("\n");
 }
 
 async function rebuildRootIndex(workspaceRoot: string) {
@@ -229,19 +238,82 @@ async function rebuildRootIndex(workspaceRoot: string) {
     try {
       const s = await docState(workspaceRoot, k);
       if (!s.record) continue;
-      rows.push(
-        `- **${s.record.title}**（\`${k}\`，${s.record.docType}）— [档案 README](docs/${k}/README.md) · [Word 主稿](docs/${k}/document.docx) · 更新于 ${s.record.updatedAt}`,
-      );
+      rows.push(indexRow(k, s.record));
     } catch {}
   }
-  const content = [
-    "# 中文写作文稿索引",
-    "",
-    rows.length ? rows.join("\n") : "_尚未创建任何文稿产物工作区。_",
-    "",
-  ].join("\n");
   const indexFile = await within(workspaceRoot, "writing", "README.md");
-  await atomicOverwrite(indexFile, content);
+  await atomicOverwrite(indexFile, renderIndex(rows));
+}
+
+function issue(root: string, name: string, code: string, summary: string, revision = "", mode = "observe") {
+  const key = hashText(JSON.stringify([path.resolve(root), name, code]));
+  return { key, id: hashText(key + revision + mode), code, summary, mode };
+}
+
+type DocState = Awaited<ReturnType<typeof docState>>;
+
+// Reuse the list pass. Keep at most one manuscript in memory and never return the index text.
+async function scanWriting(
+  root: string,
+  visit?: (s: DocState & { record: WritingRecord }) => Promise<void>,
+  inspect = true,
+) {
+  const backgroundIssues = [];
+  const rows: string[] = [];
+  let writable = false;
+  for (const k of await listAllKeys(root)) {
+    const s = await docState(root, k).catch(() => null);
+    if (s?.record) await visit?.({ ...s, record: s.record });
+    if (!inspect) continue;
+    if (!s?.record || s.record.key !== k) {
+      backgroundIssues.push(issue(root, k, "writing.record", "文稿记录缺失、不可读或与目录不符。保留全部原件，不自动改写。"));
+      continue;
+    }
+    if (!s.rawDocx?.length) {
+      backgroundIssues.push(issue(root, k, "writing.source", "Word 主稿缺失或为空。保留记录与备份，不自动选择替代稿。"));
+    } else if (s.externalChanged) {
+      backgroundIssues.push(issue(root, k, "writing.external", "Word 主稿在外部发生变化。保留原件与版本记录，不覆盖或自动确认。", s.actualSha256!));
+    }
+    rows.push(indexRow(k, s.record));
+    writable ||= !s.record.readOnly && !s.record.archived;
+  }
+  let repair: { id: string; file: string; content: string } | undefined;
+  if (rows.length) {
+    const file = path.join(await within(root, "writing"), "README.md");
+    const st = await fs.lstat(file).catch((err) => {
+      if (err.code !== "ENOENT") throw err;
+    });
+    if (st && !st.isFile()) {
+      backgroundIssues.push(issue(root, "", "writing.index-unsafe", "文稿总索引不是普通文件，不读取或替换该路径。"));
+    } else if (!st && (!writable || backgroundIssues.length)) {
+      backgroundIssues.push(issue(root, "", "writing.index-missing", "文稿总索引缺失。文稿受保护或记录有待核对，保留现场。"));
+    } else if (!st) {
+      const content = renderIndex(rows);
+      const entry = issue(root, "", "writing.index-missing", "文稿总索引缺失。按已核实的文稿记录排他补建，不更改 Word 主稿、档案或已有索引。", hashText(content), "auto");
+      backgroundIssues.push(entry);
+      repair = { id: entry.id, file, content };
+    }
+  }
+  return { backgroundIssues, repair };
+}
+
+export async function writingBackground(root: string, action: string, payload: unknown) {
+  if (action === "background.inspect") {
+    z.strictObject({}).parse(payload);
+  } else if (action === "background.repair") {
+    const { ids } = z.strictObject({ ids: z.array(z.string().min(1).max(128)) }).parse(payload);
+    const candidate = (await scanWriting(root)).repair;
+    if (candidate && ids.includes(candidate.id)) {
+      await locked(await within(root, "writing", ".writing.lock"), async () => {
+        const { repair } = await scanWriting(root);
+        if (repair?.id !== candidate.id) return;
+        await atomic(repair.file, repair.content, null).catch((err) => {
+          if (err.code !== "EEXIST") throw err;
+        });
+      });
+    }
+  } else throw Error("未知后台操作");
+  return { backgroundIssues: (await scanWriting(root)).backgroundIssues };
 }
 
 function assertWritable(rec: WritingRecord) {
@@ -344,6 +416,7 @@ export async function writingLibrary(
   workspaceRoot: string,
   action: string,
   input: Record<string, unknown> = {},
+  inspect = false,
 ): Promise<unknown> {
   const lockFile = await within(workspaceRoot, "writing", ".writing.lock");
 
@@ -393,11 +466,8 @@ export async function writingLibrary(
   }
 
   if (action === "list") {
-    const keys = await listAllKeys(workspaceRoot);
-    const items = [];
-    for (const k of keys) {
-      const s = await docState(workspaceRoot, k).catch(() => null);
-      if (!s?.record) continue;
+    const items: Awaited<ReturnType<typeof summary>>[] = [];
+    async function summary(s: DocState & { record: WritingRecord }) {
       const [readmeExists, hasPdf, hasCleanDocx, checkRaw, docxStat] = await Promise.all([
         existsFile(s.readmeFile),
         existsFile(path.join(s.baseDir, "exports", "submission.pdf")),
@@ -422,7 +492,7 @@ export async function writingLibrary(
         docxStat && docxStat.mtimeMs > Date.parse(s.record.updatedAt || "")
           ? new Date(docxStat.mtimeMs).toISOString()
           : s.record.updatedAt;
-      items.push({
+      return {
         key: s.key,
         title: s.record.title,
         docType: s.record.docType,
@@ -453,8 +523,11 @@ export async function writingLibrary(
         readmePath: `${s.relativeDir}/README.md`,
         readmeExists,
         stats: cachedStats,
-      });
+      };
     }
+    const { backgroundIssues } = await scanWriting(workspaceRoot, async (s) => {
+      items.push(await summary(s));
+    }, inspect);
     items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     const lineageMap = computeDocLineageGraph(items);
     const enriched = items.map((it) => ({
@@ -469,7 +542,7 @@ export async function writingLibrary(
       }),
     }));
     const suggestedLineages = detectSuggestedDocLineages(items);
-    return { items: enriched, suggestedLineages };
+    return { items: enriched, suggestedLineages, ...(inspect && { backgroundIssues }) };
   }
 
   if (action === "overview.summary") {
