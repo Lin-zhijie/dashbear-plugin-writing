@@ -6,6 +6,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { createDashBearPlugin } from "../dist/plugin.js";
 import { inspectDocx } from "../dist/core/ooxml.js";
+import { documentKey } from "../dist/core/document-link.js";
 
 function makeTinyPng(r, g, b) {
   const W = 4, H = 4;
@@ -183,6 +184,31 @@ test("中文写作：产物工作区、OOXML 原生批注/修订、跨插件热�
     const preview = await plugin.handleBridgeAction(scope, "object.preview", { key: "nsfc-2026" });
     assert.equal(preview.kind, "markdown");
     assert.match(preview.markdown, /一、项目的立项依据/);
+    assert.equal(preview.path, "writing/docs/nsfc-2026/document.docx");
+    assert.match(preview.subtitle, /节选/);
+    assert.match(preview.markdown, /已保存.*前 12 个非空段落/);
+    const request = { kind: "document", key: "nsfc-2026", path: preview.path };
+    assert.equal(documentKey({ ...request, path: preview.path.replaceAll("/", "\\") }), request.key);
+    assert.equal(documentKey({ path: preview.path }), request.key);
+    assert.equal((await plugin.handleBridgeAction(scope, "object.preview", { path: preview.path })).markdown, preview.markdown);
+    assert.equal((await plugin.handleBridgeAction(scope, "object.asset", request)).uri, "dashbear://plugin/writing/document/nsfc-2026");
+    assert.equal((await plugin.handleBridgeAction(scope, "object.workspace", { path: ws.readmePath })).key, request.key);
+    for (const patch of [
+      { kind: "paper" }, { page: 7 }, { anchor: "p_0003" }, { path: "writing/docs/b/document.docx" },
+      { path: "writing/docs/nsfc-2026/../b/document.docx" }, { path: "elsewhere/document.docx" },
+    ]) {
+      const bad = { ...request, ...patch };
+      assert.throws(() => documentKey(bad));
+      for (const action of ["object.preview", "object.workspace", "object.asset"]) {
+        await assert.rejects(() => plugin.handleBridgeAction(scope, action, bad));
+      }
+    }
+    await assert.rejects(() => plugin.handleBridgeAction(scope, "object.preview", {
+      ...request, path: "writing/docs/nsfc-2026/variants/older.docx",
+    }));
+    const guidance = await plugin.getGuidanceSnapshot("embedded");
+    assert.match(guidance.instructions.join("\n"), /pluginId:"writing".*kind:"document".*link.href.*节选/);
+    assert.doesNotMatch((await plugin.getGuidanceSnapshot("standalone")).instructions.join("\n"), /research_get_topic/);
   } finally {
     await fs.rm(tmp, { recursive: true, force: true });
   }

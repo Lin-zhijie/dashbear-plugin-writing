@@ -13,16 +13,7 @@ export const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
 
 const missing = (e: unknown) => (e as NodeJS.ErrnoException)?.code === "ENOENT";
 
-export function segment(s: string) {
-  if (
-    !/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,119}$/u.test(s) ||
-    /[.]$/.test(s) ||
-    /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(s)
-  ) {
-    throw Error("无效目录或文件名 " + s);
-  }
-  return s;
-}
+export { segment } from "./document-link.js";
 
 export async function within(root: string, ...parts: string[]) {
   let cur = path.resolve(root);

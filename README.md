@@ -15,6 +15,10 @@
 - **以产物为中心的文档工作区**：每篇文稿拥有独立目录 `writing/docs/<key>/`（`README.md`、`record.json`、`document.docx`、`sources/`、`reviews/`、`variants/`、`exports/`、`tmp/`），天然兼容通用 Run 与产物工作区双轴协作。
 - **AI 无损协同审校**：支持基于 `--base-sha256` 乐观锁的 OOXML 原生批注（`w:comment`）与保留样式的修订模式（`w:ins` / `w:del`），配套可委派的写作专家、1 个 MCP 指导工具（`writing_get_guidance`）及 `dashbear-writing` CLI。
 
+## 文稿链接
+
+在嵌入模式下，`writing/document` 链接按文稿键打开主稿。会话预览展示已保存的 Word 大纲和前 12 个非空段落，进入中文写作台可查看全文。页码和批注段号用于说明当前阅读位置。分享历史版本、档案或导出件时使用对应文件的链接。
+
 ## 后台检查
 
 嵌入 DashBear 时，打开文稿列表或运行文稿检查会核对记录与 Word 主稿。配置后台 Agent 后，若 `writing/README.md` 缺失、记录与原件一致且有可写稿件，可按现有记录补建文稿总索引。已有索引、主稿与单篇档案均不改写。外部编辑、原件缺失和记录异常只作诊断。独立版不开放后台写入。

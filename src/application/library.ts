@@ -1,3 +1,5 @@
+import { documentKey } from "../core/document-link.js";
+export { keyFromWorkspacePath } from "../core/document-link.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -169,13 +171,6 @@ async function listDirNames(dir: string): Promise<string[]> {
   }
 }
 
-export function keyFromWorkspacePath(rawPath?: string): string | undefined {
-  if (!rawPath) return undefined;
-  const clean = rawPath.replaceAll("\\", "/").replace(/^\/+/, "");
-  const m = /^writing\/docs\/([^/]+)(?:\/|$)/.exec(clean);
-  return m ? segment(m[1]!) : undefined;
-}
-
 async function docState(workspaceRoot: string, key: string) {
   const safeKey = segment(key);
   const baseDir = await within(workspaceRoot, "writing", "docs", safeKey);
@@ -184,6 +179,7 @@ async function docState(workspaceRoot: string, key: string) {
   const readmeFile = path.join(baseDir, "README.md");
   const [rawRecord, rawDocx] = await Promise.all([readText(recordFile), readBytes(docxFile)]);
   const record = rawRecord ? recordSchema.parse(JSON.parse(rawRecord)) : null;
+  if (record && record.key !== safeKey) throw Error("文稿记录与目录标识不一致");
   const actualSha256 = rawDocx ? hashBytes(rawDocx) : null;
   const externalChanged = Boolean(record && actualSha256 && record.contentSha256 !== actualSha256);
   return {
@@ -588,8 +584,7 @@ export async function writingLibrary(
   }
 
   if (action === "object.workspace") {
-    const key = (typeof input.key === "string" && input.key.trim()) || keyFromWorkspacePath(input.path as string);
-    if (!key) throw Error("缺少文稿 key 或 path");
+    const key = documentKey(input, { workspace: true });
     const s = await docState(workspaceRoot, key);
     if (!s.record) throw Error("未找到文稿：" + key);
     const readmeExists = await existsFile(s.readmeFile);
@@ -618,8 +613,7 @@ export async function writingLibrary(
   }
 
   if (action === "object.preview") {
-    const key = (typeof input.key === "string" && input.key.trim()) || keyFromWorkspacePath(input.path as string);
-    if (!key) throw Error("缺少文稿 key 或 path");
+    const key = documentKey(input);
     const s = await docState(workspaceRoot, key);
     if (!s.record || !s.rawDocx) throw Error("未找到文稿：" + key);
     const inspection = await inspectDocx(s.rawDocx);
@@ -635,6 +629,8 @@ export async function writingLibrary(
         : ["- _暂无识别到的章节标题_"]),
       "",
       "## 正文节选",
+      "以下内容来自已保存的 Word 主稿，最多展示前 12 个非空段落。",
+      "",
       ...inspection.paragraphs
         .filter((p) => p.text.trim())
         .slice(0, 12)
@@ -643,19 +639,18 @@ export async function writingLibrary(
     return {
       kind: "markdown",
       title: s.record.title,
-      subtitle: `中文写作 · ${s.record.fundingType || s.record.docType} · ${inspection.stats.totalChars} 字`,
-      path: `${s.relativeDir}/README.md`,
+      subtitle: `文稿节选 · ${s.record.fundingType || s.record.docType} · ${inspection.stats.totalChars} 字`,
+      path: `${s.relativeDir}/document.docx`,
       markdown: mdLines.join("\n"),
     };
   }
 
   if (action === "object.asset") {
-    const key = (typeof input.key === "string" && input.key.trim()) || keyFromWorkspacePath(input.path as string);
-    if (!key) throw Error("缺少文稿 key 或 path");
+    const key = documentKey(input, { workspace: true });
     const s = await docState(workspaceRoot, key);
     if (!s.record) throw Error("未找到文稿：" + key);
     return {
-      uri: `dashbear://plugin/writing/document/${s.key}`,
+      uri: `dashbear://plugin/writing/document/${encodeURIComponent(s.key)}`,
       pluginId: "writing",
       kind: "document",
       key: s.key,

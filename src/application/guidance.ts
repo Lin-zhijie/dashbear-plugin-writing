@@ -134,6 +134,9 @@ export class WritingGuidance {
       bootstrapTool: 'writing_get_guidance(category="bootstrap")',
       philosophy: data.customPhilosophy ?? method,
       instructions: [
+        ...(this.mode === "embedded" ? [
+          '引用文稿用 research_get_topic(topicId, link={type:"plugin", pluginId:"writing", kind:"document", key})，原样引用 link.href。可附主稿路径 writing/docs/<key>/document.docx。预览展示已保存的文稿节选，全文在中文写作台打开。页码和批注段号仅作当前阅读位置。档案或导出件用 file 指向实际文件。',
+        ] : []),
         "动手修改前必读 writing/docs/<key>/README.md 与 record.json，并用 show 核对 actualSha256。",
         "严禁静默覆写人类手写主稿或破坏官方 Word 模板样式；优先批注（comment add）与原生修订（suggest replace）。",
         "严禁编造假文献或未经核实的实验指标；引文与配图必须对齐「文献」/「绘图」真源。",

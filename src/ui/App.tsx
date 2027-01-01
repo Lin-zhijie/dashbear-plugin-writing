@@ -1,4 +1,5 @@
 import { SideRailHandle, connectSideRail } from "@dashbear/ui-tokens/side-rail";
+import { documentKey } from "../core/document-link.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DocxEditor } from "@docx-editor.dev/react";
 import "@docx-editor.dev/react/styles.css";
@@ -270,6 +271,8 @@ export function App() {
   const loadingDocRef = useRef<boolean>(false);
   const dirtyRef = useRef<boolean>(false);
   dirtyRef.current = dirty;
+  const modalRef = useRef(modal);
+  modalRef.current = modal;
   const loadedRef = useRef<LoadedDoc | null>(null);
   loadedRef.current = loaded;
   const viewRef = useRef<"home" | "editor">(view);
@@ -311,13 +314,23 @@ export function App() {
   }, [bridge]);
 
   const loadDoc = useCallback(
-    async (key: string) => {
+    async (key: string, fromLink = false) => {
+      const checkEditable = () => {
+        if (fromLink && (dirtyRef.current || savingRef.current || modalRef.current)) {
+          throw Error("请先保存文稿并关闭编辑对话框，再打开文稿链接");
+        }
+      };
+      checkEditable();
       const seq = ++navigation.current;
       loadingDocRef.current = true;
       setRefreshing(true);
       try {
         const data = await bridge.invoke<LoadedDoc>("writing.load", { key });
         if (seq !== navigation.current) throw Error("已切换文稿");
+        checkEditable();
+        if (data.record.key !== key || data.docxPath !== `writing/docs/${key}/document.docx`) {
+          throw Error("文稿记录与目标路径不一致");
+        }
         userInteractedRef.current = false;
         setActiveOutlineId("");
         setPage(undefined);
@@ -486,25 +499,19 @@ export function App() {
         }
       } else if (event === "open-object") {
         const reqId = typeof p.requestId === "string" ? p.requestId : "";
-        const rawKey =
-          typeof p.key === "string" && p.key.trim()
-            ? p.key.trim()
-            : typeof p.path === "string"
-              ? (/^writing\/docs\/([^/]+)/.exec(p.path.replaceAll("\\", "/"))?.[1] ?? "")
-              : "";
-        if (rawKey) {
-          void loadDoc(rawKey)
-            .then((d) => {
-              if (reqId) bridge.ackOpenObject({ requestId: reqId, ok: true, key: rawKey });
-              void syncLinkedAssets(d, Boolean(pendingJumpReturnUriRef.current));
-            })
-            .catch((e) => {
-              if (reqId) bridge.ackOpenObject({ requestId: reqId, ok: false, error: String(e) });
-            });
-        }
+        void (async () => {
+          const key = documentKey(p);
+          const doc = await loadDoc(key, true);
+          if (reqId) bridge.ackOpenObject({ requestId: reqId, ok: true, key });
+          void syncLinkedAssets(doc, Boolean(pendingJumpReturnUriRef.current));
+        })().catch((e) => {
+          const error = e instanceof Error ? e.message : String(e);
+          if (reqId) bridge.ackOpenObject({ requestId: reqId, ok: false, error });
+          else notify(error, true);
+        });
       }
     });
-  }, [bridge, checkDiskUpdate, loadDoc, refreshList, syncLinkedAssets]);
+  }, [bridge, checkDiskUpdate, loadDoc, refreshList, syncLinkedAssets, notify]);
 
   const [page, setPage] = useState<number>();
   const [pageEditor, setPageEditor] = useState<Editor | null>(null);
@@ -818,7 +825,7 @@ export function App() {
   const handleInsertDiagram = async (item: PluginObjectSummary) => {
     if (!loaded || !bridge.host?.resolvePluginObject) return;
     if (dirty) await handleSave();
-    const uri = `dashbear://plugin/${item.pluginId}/${item.kind}/${item.key}`;
+    const uri = `dashbear://plugin/${item.pluginId}/${item.kind}/${encodeURIComponent(item.key)}`;
     try {
       const snap = await bridge.host.resolvePluginObject(uri, { includeEmbedBytes: true });
       if (!snap?.embed?.bytesBase64) {
@@ -850,7 +857,7 @@ export function App() {
   const handleInsertLiterature = async (item: PluginObjectSummary) => {
     if (!loaded || !bridge.host?.resolvePluginObject) return;
     if (dirty) await handleSave();
-    const uri = `dashbear://plugin/${item.pluginId}/${item.kind}/${item.key}`;
+    const uri = `dashbear://plugin/${item.pluginId}/${item.kind}/${encodeURIComponent(item.key)}`;
     try {
       const snap = await bridge.host.resolvePluginObject(uri);
       if (!snap) throw new Error("未能解析该论文书目信息");
@@ -885,7 +892,7 @@ export function App() {
     await bridge.host.openPluginLink(link.uri, {
       returnTo: {
         label: loaded.record.title,
-        uri: `dashbear://plugin/writing/document/${loaded.record.key}`,
+        uri: `dashbear://plugin/writing/document/${encodeURIComponent(loaded.record.key)}`,
       },
     });
   };
