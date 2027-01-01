@@ -38,7 +38,7 @@ import { diffTemplateDocx, inspectTemplateDocx } from "../core/template-analyzer
 import { assembleTemplateFaithfulDocx, assemblySpecSchema } from "../core/assembler.js";
 import { runCheckV2 } from "../core/check-v2.js";
 import { auditPdfPagination } from "./pagination-audit.js";
-import os from "node:os";
+import { tempDir } from "@dashbear/user-data";
 
 export const docTypeSchema = z.enum(["proposal", "thesis", "paper", "report"]);
 
@@ -327,7 +327,7 @@ function assertWritable(rec: WritingRecord) {
 async function readDocOrDocxBytes(filePath: string): Promise<Buffer> {
   const abs = path.resolve(filePath);
   if (abs.toLowerCase().endsWith(".doc") && !abs.toLowerCase().endsWith(".docx")) {
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "dashbear-doc-conv-"));
+    const tmpDir = await fs.mkdtemp(path.join(tempDir(), "dashbear-doc-conv-"));
     const outDocx = path.join(tmpDir, "converted.docx");
     try {
       await convertDocToDocx(abs, outDocx);

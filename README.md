@@ -2,6 +2,10 @@
 
 面向中文科研写作与基金申请书（国自然 / 重点研发 / 省基金，兼容学位论文、期刊论文与技术报告）的 DashBear 独立插件。
 
+## 个人设置
+
+用户数据根目录默认为 `~/.dashbear`。启动前可通过 `DASHBEAR_HOME` 切换，已有文件不会自动搬移。个人指导保存在用户数据根目录下的 `writing-guidance-overrides.json`。可用 `DASHBEAR_WRITING_GUIDANCE_OVERRIDES_PATH` 单独指定文件。旧版 Word 转换的临时文件使用根目录下的 `tmp/`。课题的文稿和备份仍放在课题的 `writing/` 下。
+
 ## 核心能力
 
 - **原生内嵌 Word（`.docx`）编辑**：内置离线客户端 OOXML 所见即所得编辑器（`@docx-editor.dev/react` + 本机中文字体检测），并支持一键调起本机 Microsoft Word / WPS 打开与 Word COM 无头导出 PDF。

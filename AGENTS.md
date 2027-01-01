@@ -22,6 +22,12 @@
 
 本插件的后续研发、目录演进、桥接动作、双轴产物工作区、跨插件活态血缘协议、AI 引导与 UI 改造，**必须遵循**主仓维护的权威规范：[`../../dashbear-research/docs-internal/插件研发规范.md`](../../dashbear-research/docs-internal/插件研发规范.md)。如在开发过程中确立了新的通用插件约束、接口约定或目录规范，**必须同步补充回写到《插件研发规范》**。
 
+## 用户数据目录
+
+嵌入版与独立版统一通过 `@dashbear/user-data` 解析用户目录，默认 `~/.dashbear`，遵循 `DASHBEAR_HOME` 和开发环境隔离。不得另拼主目录、AppData 或系统临时目录。保留已有文件名和显式覆盖，不改动用户登录资料。测试须隔离默认、自定义和开发目录。
+
+个人指导保存在用户数据根目录下的 `writing-guidance-overrides.json`。可用 `DASHBEAR_WRITING_GUIDANCE_OVERRIDES_PATH` 单独指定文件。旧版 Word 转换的临时文件使用根目录下的 `tmp/`。课题的文稿和备份仍放在课题的 `writing/` 下。
+
 ## 版本约定
 
 DashBear 主程序与所有插件统一使用 `0.1.x`。本插件从 `0.1.1` 起步，后续按需递增修订号。标签使用 `v0.1.x`，测试版在 GitHub Release 标记为预发行。

@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import os from "node:os";
+import { guidancePath } from "@dashbear/user-data";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -89,11 +89,7 @@ export class WritingGuidance {
   ) {}
 
   private file(): string {
-    return (
-      this.overridePath ||
-      process.env.DASHBEAR_WRITING_GUIDANCE_OVERRIDES_PATH ||
-      path.join(os.homedir(), ".dashbear", "writing-guidance-overrides.json")
-    );
+    return this.overridePath || guidancePath("writing", { flat: true });
   }
 
   private decode(raw: string | null): OverrideStore {
