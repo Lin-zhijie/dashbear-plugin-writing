@@ -3,6 +3,7 @@ import path from "node:path";
 import { writingLibrary } from "../application/library.js";
 import { WritingGuidance } from "../application/guidance.js";
 import { checkWritingRuntime } from "../application/export.js";
+import { cliPrefix, hostCommands, hostPrefix } from "./prefix.js";
 import { catalog } from "./catalog.js";
 
 function parseArgs(argv: string[]) {
@@ -38,17 +39,13 @@ async function main() {
   const cmd1 = positionals[0] || "";
   const cmd2 = positionals[1] || "";
 
-  if (flags.help || !cmd1) {
-    console.log(JSON.stringify({ executable: "dashbear-writing", commands: catalog.commands }, null, 2));
-    return;
-  }
-
-  if (cmd1 === "schema") {
-    const target = positionals.slice(1).join(" ").trim();
-    const matches = target
-      ? catalog.commands.filter((c) => c.command === target || c.command.startsWith(target))
-      : catalog.commands;
-    console.log(JSON.stringify({ commands: matches }, null, 2));
+  const hosted = cliPrefix === hostPrefix;
+  if (flags.help || !cmd1 || cmd1 === "schema") {
+    const target = !flags.help && cmd1 === "schema" ? positionals.slice(1).join(" ").trim() : "";
+    const matches = target ? catalog.commands.filter((c) => c.command.startsWith(target)) : catalog.commands;
+    const commands = hosted ? matches.map((row) => ({ ...row, examples: row.examples.map(hostCommands) })) : matches;
+    const result = !flags.help && cmd1 === "schema" ? { commands } : { executable: cliPrefix, commands };
+    console.log(JSON.stringify(result, null, 2));
     return;
   }
 
@@ -58,7 +55,7 @@ async function main() {
   }
 
   if (cmd1 === "guide") {
-    const g = new WritingGuidance("embedded", undefined, Boolean(process.env.DASHBEAR_EXPERT_PLUGIN));
+    const g = new WritingGuidance(hosted ? "embedded" : "standalone", undefined, Boolean(process.env.DASHBEAR_EXPERT_PLUGIN));
     const res = await g.query({
       category: typeof flags.category === "string" ? flags.category : "bootstrap",
       entryId: typeof flags.entry === "string" ? flags.entry : positionals[1],

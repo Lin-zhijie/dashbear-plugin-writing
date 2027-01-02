@@ -6,10 +6,11 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { PluginGuidanceSnapshot, PluginMode } from "@dashbear/plugin-sdk";
 import { atomicOverwrite, json, locked, readText } from "../core/storage.js";
+import { hostPrefix, hostCommands } from "../cli/prefix.js";
 import { catalog } from "../cli/catalog.js";
 
 const method = [
-  "中文写作通过 1 个引导 MCP 工具 writing_get_guidance 暴露申请书写作原则与专题，全部文稿结构切片、原生批注、原生修订（Track Changes）、候选分支稿、跨插件活态血缘同步、体检与 PDF 导出均走 dashbear-writing CLI（首次使用先运行 cli.help 核对配套命令入口与参数）。",
+  "中文写作提供申请书写作原则与专题，全部文稿结构切片、原生批注、原生修订（Track Changes）、候选分支稿、跨插件活态血缘同步、体检与 PDF 导出均走 dashbear-writing CLI（首次使用先运行 cli.help 核对配套命令入口与参数）。",
   "产物工作区原则（双轴产物 Run）：每份申请书或长文稿拥有独立自包含工作区 writing/docs/<key>/——动手前必先读 README.md 与 record.json，申报指南/往年函评放 sources/，体检报告与模拟函评放 reviews/，候选与备份放 variants/，投稿件放 exports/；收口前把改动与审校理由写回 README.md，单稿审改无需另开通用 Run。",
   "安全改稿与版本演进链：先用 template inspect 解析官方模板基因，官方空白模板用 --role template 只读锁定，再用 create --from-doc <模板key> 派生草稿；同一份文稿做大轮次改版而保留旧快照时，新建 key 必传 --supersedes <旧key> 串联版本演进链（首页自动折叠旧代、「绘图」精准识别最新稿在用配图），废弃探索稿用 archive 无损归档；多章节长文稿合稿直接走 dashbear-writing assemble --key <k> --spec assembly.json；局部审校走 L1 批注（comment add）、L2 原生修订（suggest replace / revision accept|reject）、L3 候选分支（variant add）。",
   "分赛道体检与投稿闭环：用 check --funding-profile <nsfc|most-key-rd|thesis|general> 执行章节结构、OOXML 纯黑白/底纹/内部痕迹与课题事实账本（.dashbear/facts.json）体检；投稿前 export clean + export pdf 并运行 audit-pagination 检查孤图注、孤表题与孤尾页。",
@@ -107,6 +108,7 @@ export class WritingGuidance {
 
   async snapshot(store?: OverrideStore): Promise<PluginGuidanceSnapshot> {
     const data = store ?? this.decode(await readText(this.file()));
+    const render = this.mode === "embedded" ? hostCommands : (text: string) => text;
     const entries = await Promise.all(
       builtinSpecs.map(async (spec) => {
         const builtinContent = await fs.readFile(path.join(packageRoot, "guidance", spec.fileName), "utf8");
@@ -124,15 +126,15 @@ export class WritingGuidance {
           prerequisites: [] as const,
           acceptanceChecks: [] as const,
           fileName: spec.fileName,
-          content: ov?.content ?? builtinContent,
+          content: ov?.content ?? render(builtinContent),
         };
       }),
     );
     return {
       pluginId: "writing",
       pluginTitle: "中文写作",
-      bootstrapTool: 'writing_get_guidance(category="bootstrap")',
-      philosophy: data.customPhilosophy ?? method,
+      bootstrapTool: this.mode === "embedded" ? 'writing_get_guidance(category="bootstrap")' : "dashbear-writing guide --json",
+      philosophy: data.customPhilosophy ?? render(method),
       instructions: [
         ...(this.mode === "embedded" ? [
           '引用文稿用 research_get_topic(topicId, link={type:"plugin", pluginId:"writing", kind:"document", key})，原样引用 link.href。可附主稿路径 writing/docs/<key>/document.docx。预览展示已保存的文稿节选，全文在中文写作台打开。页码和批注段号仅作当前阅读位置。档案或导出件用 file 指向实际文件。',
@@ -150,14 +152,17 @@ export class WritingGuidance {
     const snap = await this.snapshot();
     const category = input.category ?? "bootstrap";
     if (category === "bootstrap" && !input.entryId) {
+      const executable = this.mode === "embedded" ? hostPrefix : "dashbear-writing";
       return {
         mode: "bootstrap",
         philosophy: snap.philosophy,
         instructions: snap.instructions,
         entryIndex: snap.entries.map((e) => ({ id: e.id, categoryId: e.categoryId, title: e.title, summary: e.summary })),
         cli: {
-          executable: "dashbear-writing",
-          help: "dashbear-writing --help --json",
+          executable,
+          help: executable + " --help --json",
+          hint: (this.mode === "embedded" ? '用 dashbear tool writing_get_guidance - 读专题，标准输入传入 {"entryId":"<ID>"}。' : "") +
+            "首次使用或版本变化时用 cli.help 核对命令目录，按需查 " + executable + " schema suggest replace --json 等参数与示例。",
           commands: catalog.commands.map((c) => c.command),
           expert: this.expert,
           mode: this.mode,

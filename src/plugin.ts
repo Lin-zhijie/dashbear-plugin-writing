@@ -26,7 +26,7 @@ export function createDashBearPlugin(
       {
         title: "中文写作指导",
         description:
-          "撰写或审校中文基金申请书与科研长文稿前，先用 category=bootstrap 读取写作原则、产物工作区规范与 dashbear-writing CLI 命令目录；按 entryId 选读五维对齐、中文行文、模拟函评、OOXML 安全修订与跨插件血缘专题。",
+          "撰写或审校中文基金申请书与科研长文稿前，先用 category=bootstrap 读取写作原则、产物工作区规范与 cli.commands 所列命令，首次使用或版本变化时按 cli.help 查参数与示例；按 entryId 选读五维对齐、中文行文、模拟函评、OOXML 安全修订与跨插件血缘专题。",
         inputSchema: guideSchema,
         outputSchema: guideOutputSchema,
         annotations: { readOnlyHint: true, openWorldHint: false },

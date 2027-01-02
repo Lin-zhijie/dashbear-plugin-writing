@@ -1,6 +1,32 @@
+<!-- DASHBEAR:AGENTS:BEGIN version=1 -->
+
+## DashBear 课题协作入口
+
+本目录是已登记的 DashBear 课题工作区。DashBear 的 Run + Patch 机制天然面向**多 Agent 并行实现不同功能**——请默认始终有其他 Agent 在同一课题内并行工作；改动代码或共享文件时，默认采用 **Run + Patch** 模式（简单局部改动直接在工作区改完后生成 `official-dirty` patch，复杂或易冲突改动先准备独享 `worktree` 再出 patch）；遇到 Patch 合不上时，先自行核对差异并尝试在最新基线上消解冲突，实在无法独立处理或涉及跨任务取舍时交由管理者或用户统筹；普通文件读写与原生 Git 提交由你当前环境直接完成。Run 根 tmp/ 会按闲置时间自动清理，只放可重建临时内容。证据放 evidence/，成果与跨会话检查点放 artifacts/。创建或接续时核对 cleanupPolicy，需长期保留的唯一成果另存到课题正式位置。
+
+### 第一步：取得启动指导
+- **如果你在 DashBear 桌面端内部会话中**：宿主已为你分配席位与工具，请按会话指令中的入口取得指导（无需重复本节外部步骤）。
+- **如果你从外部 AI 客户端直接进入本课题**：首次实质工作前，请先调用一次：
+  ```text
+  research_get_guidance(category="bootstrap", topicId="top_942f0036-092e-44b7-b092-1bce115438f4")
+  ```
+  该调用会返回：DashBear 行动总纲、15 个主干 MCP 工具与 `dashbear` CLI 速查地图、当前已挂载插件清单（`plugins`，含各插件独立启动入口）、全部按需经验目录（`entryIndex`）以及必须遵守的行为红线（`instructions`）。
+
+### 能力发现与边界
+- **MCP 与 CLI 分工**：高频协作走当前连接的 DashBear MCP 工具；低频管理（登记课题、更新/收藏/核对 Run、核对外部 Patch、整课题交接、只读 Git 时间线）走本机 `dashbear` CLI（运行 `dashbear list --json` 查本机命令，`dashbear schema <命令> --json` 查参数，`dashbear doctor --json` 核对内核连接；CLI 经本机内核 `/cli` 通信，依赖 `DASHBEAR_KERNEL_TOKEN` 与可选 `DASHBEAR_KERNEL_URL`）。
+- **专业插件领域**：执行专业操作前，先调用对应插件的 `<plugin>_get_guidance(category="bootstrap")`（见主干 bootstrap 的 `plugins` 字段或当前 MCP 工具清单）。插件有配套命令时，用 `dashbear plugin <id> --help` 查用法。
+- **复用原则**：上下文中已有同版本有效指导时直接复用；仅当切换课题、版本变化或上下文压缩丢失关键规则时补读。
+
+<!-- DASHBEAR:AGENTS:END -->
 ## 插件研发规范（强制遵循与持续维护）
 
 本插件的后续研发、目录演进、桥接动作、双轴产物工作区、跨插件活态血缘协议、AI 引导与 UI 改造，**必须遵循**主仓维护的权威规范：[`../../dashbear-research/docs-internal/插件研发规范.md`](../../dashbear-research/docs-internal/插件研发规范.md)。如在开发过程中确立了新的通用插件约束、接口约定或目录规范，**必须同步补充回写到《插件研发规范》**。
+
+## 用户数据目录
+
+嵌入版与独立版统一通过 `@dashbear/user-data` 解析用户目录，默认 `~/.dashbear`，遵循 `DASHBEAR_HOME` 和开发环境隔离。不得另拼主目录、AppData 或系统临时目录。保留已有文件名和显式覆盖，不改动用户登录资料。测试须隔离默认、自定义和开发目录。
+
+个人指导保存在用户数据根目录下的 `writing-guidance-overrides.json`。可用 `DASHBEAR_WRITING_GUIDANCE_OVERRIDES_PATH` 单独指定文件。旧版 Word 转换的临时文件使用根目录下的 `tmp/`。课题的文稿和备份仍放在课题的 `writing/` 下。
 
 ## 版本约定
 

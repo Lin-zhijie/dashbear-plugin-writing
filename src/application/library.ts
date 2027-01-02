@@ -315,7 +315,7 @@ export async function writingBackground(root: string, action: string, payload: u
 function assertWritable(rec: WritingRecord) {
   if (rec.readOnly) {
     throw Error(
-      `文稿「${rec.title}」（${rec.key}）已锁定为只读官方模板，禁止直接修改。请先通过 dashbear-writing create --key <新标识> --from-doc ${rec.key} 派生新草稿。`,
+      `文稿「${rec.title}」（${rec.key}）已锁定为只读官方模板，禁止直接修改。请先通过 create --key <新标识> --from-doc ${rec.key} 派生新草稿。`,
     );
   }
 }
